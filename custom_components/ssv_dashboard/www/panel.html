@@ -496,7 +496,7 @@ function buildModel(){
   const rooms = order.map(a => ({ id:a.area_id, name:a.name, floor:a.floor_id || null, floorName: floorName[a.floor_id] || '',
     lights:[], ac:[], heat:[], covers:[], temp:[], hum:[], co2:[], openings:[], hazards:[], cams:[], locks:[], alarms:[], timers:[], heaters:[] }));
   const byId = {}; rooms.forEach(r => byId[r.id] = r);
-  const g = { scenes:[], cams:[], alarms:[], locks:[], timers:[], heaters:[], weather:null, hazards:[], openings:[], unassigned:[] };
+  const g = { scenes:[], elsewhere:[], cams:[], alarms:[], locks:[], timers:[], heaters:[], weather:null, hazards:[], openings:[], unassigned:[] };
   const names = {};
 
   Object.keys(S).forEach(id => {
@@ -534,7 +534,7 @@ if (NEED[kind] && !hasLabel(id, NEED[kind])) return;
     if (kind === 'weather') { if (!g.weather) g.weather = id; return; }
     if (kind === 'scene') {   /* Panel <Name> labels choose the panels; none = every panel */
       const pl = ((REG.ents[id] || {}).lb || []).filter(l => /^panel_/.test(l));
-      if (pl.length && !pl.includes(panelLabel)) return;
+      if (pl.length && !pl.includes(panelLabel)) { if (hasLabel(id, ['user_scene'])) g.elsewhere.push(id); return; }   /* 1.7.1: still listed in Manage */
       g.scenes.push(id); return; }
     if (kind === 'timer') {
       if (!inHouse) return;
@@ -2114,8 +2114,13 @@ const sxErr = (e) => (e && (e.message || e.translation_key)) || 'Not saved';
 function openScenes(){ if (ovKind) closeOv(); view = 'scenes'; render(); }
 function sceneRooms(id){ const out = new Set(); const add = (e) => { const a = areaOf(e); if (a && M.byId[a]) out.add(a); else { const r = labelRoom(e); if (r) out.add(r.id); } };
   add(id); (attr(id, 'entity_id') || []).forEach(add); return out; }
+/* 1.7.1: where a user scene is shown — its Panel <Name> labels (none = every panel) and Home */
+function whereShown(id){ const lb = (REG.ents[id] || {}).lb || []; const names = SX.names || [];
+  const ps = lb.filter(l => /^panel_/.test(l)).map(l => { const pid = l.slice(6); const n = names.find(x => x.id === pid); return n ? n.name : pid.replace(/_/g, ' '); });
+  return (ps.length ? ps.join(', ') : 'All panels') + (lb.includes('home') ? ' · Home' : ''); }
 function viewScenes(){
-  const all = avail(M.g.scenes).slice().sort(sceneCmp); const pins = pinnedScenes();
+  /* 1.7.1: in Manage every user scene of the house is listed — also those shown only on other panels — with where it is shown */
+  const all = avail(M.g.scenes).concat(SX.manage ? avail(M.g.elsewhere) : []).sort(sceneCmp); const pins = pinnedScenes();
   const inR = (rid) => all.filter(id => sceneRooms(id).has(rid));
   const rs = M.rooms.filter(r => inR(r.id).length);
   if (UI.sceneRoom && !rs.find(r => r.id === UI.sceneRoom)) UI.sceneRoom = null;
@@ -2126,9 +2131,9 @@ function viewScenes(){
   const strip = rs.length ? `<div class="scrx">${chip('', 'All rooms', all.length)}${rs.map(r => chip(r.id, r.name, inR(r.id).length)).join('')}</div>` : '';
   const tiles = items.map(id => { if (/^away:/.test(id)) return awayTile(id.slice(5)); const mine = isUserScene(id);
       const tap = SX.manage ? (mine ? `data-sxedit="${id}"` : '') : `data-scene="${id}"`;
-      const sub = SX.manage ? (mine ? 'Tap to change' : 'Made by installer') : sceneActive(id) ? 'Active' : 'Tap to run';
+      const sub = SX.manage ? (mine ? 'Shown on ' + whereShown(id) : 'Made by installer') : sceneActive(id) ? 'Active' : 'Tap to run';
       return `<button class="sct${sceneActive(id) && !SX.manage ? ' on' : ''}" ${tap} style="position:relative${SX.manage && !mine ? ';opacity:.45' : ''}"><div class="row" style="justify-content:space-between"><div class="d">${svg(sceneIcon(id))}</div>${SX.manage ? (mine ? svg('edit', 'color:var(--mint)') : svg('lock', 'color:var(--text3)')) : pins.includes(id) ? '<span class="pin">Home</span>' : ''}</div>
-        <div class="col" style="flex:none"><div class="t" style="font-size:19px">${esc(NM(id))}</div><div class="s${sceneActive(id) && !SX.manage ? ' mint' : ''}">${sub}</div></div></button>`; }).join('');
+        <div class="col" style="flex:none;min-width:0"><div class="t" style="font-size:19px">${esc(NM(id))}</div><div class="s${sceneActive(id) && !SX.manage ? ' mint' : ''}" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(sub)}</div></div></button>`; }).join('');
   return `<div class="vw">
     <div class="bar"><div class="s" style="font-size:13px">${all.length} scenes · ${all.filter(isUserScene).length} yours${SX.manage ? ' · your scenes can be changed or deleted' : ''}</div><div class="sp"></div>${pager}
       <button class="btn f${SX.manage ? ' sel' : ''}" data-sxmanage="1">${svg('edit')}${SX.manage ? 'Done' : 'Manage'}</button>
@@ -2340,7 +2345,7 @@ async function sxEdit(id){
 }
 stage.addEventListener('click', (e) => {
   const el = e.target.closest('button'); if (!el) return; const d = el.dataset;
-  if (d.sxmanage) { SX.manage = !SX.manage; openScenes(); return; }
+  if (d.sxmanage) { SX.manage = !SX.manage; if (SX.manage) sxNames().then(() => { if (view === 'scenes') render(); }); openScenes(); return; }
   if (d.sxnew) { SX.manage = false; sxOpen({ id: null, name: '', v: {} }); return; }
   if (d.sxedit) { sxEdit(d.sxedit); return; }
   if (!SX.ed) return;
