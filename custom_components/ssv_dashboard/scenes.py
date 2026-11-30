@@ -211,6 +211,22 @@ def _snap(hass: HomeAssistant, eid: str) -> dict | None:
     return out
 
 
+@callback
+def _forget_on_panels(hass: HomeAssistant, eid: str) -> None:
+    """Take a deleted scene out of the scene order of every panel."""
+    st = hass.data.get(DOMAIN, {}).get("panels")
+    if not st:
+        return
+    changed = False
+    for p in st.panels.values():
+        order = (p.get("scenes") or {}).get("order") or []
+        if eid in order:
+            p["scenes"]["order"] = [x for x in order if x != eid]
+            changed = True
+    if changed:
+        st.async_save()
+
+
 def _off_state(eid: str) -> dict:
     dom = eid.split(".")[0]
     if dom == "climate":
@@ -352,9 +368,13 @@ async def async_setup_scenes(hass: HomeAssistant) -> None:
                 await hass.async_add_executor_job(_write, path, new)
             await _reload_and_label(hass, None)
             reg = er.async_get(hass)
-            eid = reg.async_get_entity_id("scene", "homeassistant", sid)
-            if eid:
+            eid = reg.async_get_entity_id("scene", "homeassistant", sid) or d["scene"]
+            if reg.async_get(eid):
                 reg.async_remove(eid)
+            # 1.7.0: no "unavailable" scene left behind (the 4″ panels showed it), and no place kept for it on any panel
+            if hass.states.get(eid) is not None:
+                hass.states.async_remove(eid)
+            _forget_on_panels(hass, eid)
             owners.pop(sid, None)
             timing.pop(sid, None)
             _persist()

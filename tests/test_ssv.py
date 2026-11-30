@@ -30,8 +30,7 @@ async def test_setup_labels_sensor_panel(hass, hass_client_no_auth):
     reg = lr.async_get(hass)
     for lid in LABELS:
         assert reg.async_get_label(lid) is not None, lid
-    st = hass.states.get("sensor.ssv_time")
-    assert st is not None and "T" in st.state
+    assert hass.states.get("sensor.ssv_time") is None   # 1.7.0: no clock entity
     assert "ssv-setup" in hass.data["frontend_panels"]
 
     client = await hass_client_no_auth()
@@ -511,3 +510,127 @@ async def test_no_inex_objects_after_start(hass):
     assert "inex" not in open(hass.config.path("scenes.yaml")).read()
     ent = reg.async_get(old.entity_id)
     assert ent.unique_id == "ssv_user_abc" and "home" in ent.labels
+
+
+async def test_deleted_scene_gone_everywhere(hass, hass_ws_client, hass_admin_user):
+    """1.7.0: a deleted user scene leaves no state behind (the 4″ panels showed it) and no place on any panel."""
+    await _setup(hass)
+    lamp = _light(hass, "lamp", ["scene_device"])
+    ws = await hass_ws_client(hass)
+    await ws.send_json({"id": 1, "type": f"{DOMAIN}/panels/save", "panel": {"id": "bed1", "name": "Bedroom 1", "type": "room"}})
+    assert (await ws.receive_json())["success"]
+    r = await hass.services.async_call(DOMAIN, "save_scene", {"name": "Read", "entities": {lamp: {"state": "on"}}},
+                                       blocking=True, return_response=True)
+    eid = r["entity_id"]
+    st = hass.data[DOMAIN]["panels"]
+    st.panels["bed1"]["scenes"] = {"places": 2, "order": [eid, "scene.other"]}
+    await hass.services.async_call(DOMAIN, "delete_scene", {"scene": eid}, blocking=True, return_response=True,
+                                   context=Context(user_id=hass_admin_user.id))
+    await hass.async_block_till_done()
+    assert hass.states.get(eid) is None
+    assert st.panels["bed1"]["scenes"]["order"] == ["scene.other"]
+
+
+async def test_time_sensor_entry_removed(hass):
+    """1.7.0: the old sensor.ssv_time entry is dropped at start."""
+    reg = er.async_get(hass)
+    entry = MockConfigEntry(domain=DOMAIN, data={}, options={"timer_actions": True})
+    entry.add_to_hass(hass)
+    reg.async_get_or_create("sensor", DOMAIN, f"{entry.entry_id}_time", suggested_object_id="ssv_time", config_entry=entry)
+    with open(hass.config.path("configuration.yaml"), "w") as f:
+        f.write("scene: !include scenes.yaml\n")
+    assert await async_setup_component(hass, "http", {})
+    assert await async_setup_component(hass, "scene", {})
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    assert reg.async_get("sensor.ssv_time") is None
+
+
+async def test_away_scenes(hass, hass_ws_client):
+    """1.7.0: I'm away turns off what is labelled Away; Long Term away plans evening lights and drying, ends on a second tap."""
+    from datetime import datetime
+    from homeassistant.util import dt as dt_util
+    from custom_components.ssv_dashboard.away import labelled
+
+    await _setup(hass)
+    off = async_mock_service(hass, "homeassistant", "turn_off")
+    on = async_mock_service(hass, "light", "turn_on")
+    mode = async_mock_service(hass, "climate", "set_hvac_mode")
+    reg = er.async_get(hass)
+    tv = reg.async_get_or_create("switch", "test", "tv", suggested_object_id="tv")
+    reg.async_update_entity(tv.entity_id, labels={"away"})
+    hass.states.async_set(tv.entity_id, "on")
+    cove = reg.async_get_or_create("light", "test", "cove", suggested_object_id="living_cove")
+    hass.states.async_set(cove.entity_id, "off", {"friendly_name": "Living Cove"})
+    ac = reg.async_get_or_create("climate", "test", "ac1", suggested_object_id="ac_living")
+    reg.async_update_entity(ac.entity_id, labels={"ac"})
+    hass.states.async_set(ac.entity_id, "off", {"hvac_modes": ["off", "cool", "dry"]})
+    assert labelled(hass, "away") == [tv.entity_id]
+
+    ws = await hass_ws_client(hass)
+    await ws.send_json({"id": 1, "type": f"{DOMAIN}/away/get"})
+    st = (await ws.receive_json())["result"]
+    assert st["im_away"]["exists"] and st["im_away"]["devices"] == 1
+    assert st["long_term"]["lights"] == [cove.entity_id] and st["long_term"]["acs"] == [ac.entity_id]   # no Long Term label: Cove lights, every AC
+
+    await ws.send_json({"id": 2, "type": f"{DOMAIN}/away/run", "mode": "im_away"})
+    r = (await ws.receive_json())["result"]
+    await hass.async_block_till_done()
+    assert r["off"] == 1 and off[-1].data["entity_id"] == [tv.entity_id]
+
+    # settings: fixed window 18:00–20:00, exactly 2 times, 10 min, 20 %; drying on Wednesday 15:05 for 30 min
+    await ws.send_json({"id": 3, "type": f"{DOMAIN}/away/save", "mode": "long_term", "settings": {
+        "home": False, "light": {"from": "18:00", "to": "20:00", "count": [2, 2], "minutes": [10, 10], "brightness": [20, 20]},
+        "dry": {"day": 2, "time": "15:05", "minutes": 30}}})
+    st = (await ws.receive_json())["result"]
+    assert st["long_term"]["home"] is False and st["long_term"]["light"]["count"] == [2, 2]
+    await ws.send_json({"id": 4, "type": f"{DOMAIN}/away/save", "mode": "long_term", "settings": {"light": {"to": "25:00"}}})
+    assert not (await ws.receive_json())["success"]
+
+    await ws.send_json({"id": 5, "type": f"{DOMAIN}/away/run", "mode": "long_term"})
+    r = (await ws.receive_json())["result"]
+    assert r["active"] is True
+
+    # the plan for an afternoon: 2 light-ups between 18:00 and 20:00, the cove at 20 %
+    m = hass.data[DOMAIN]["away"]
+    tz = dt_util.get_default_time_zone()
+    m._plan_evening(datetime(2026, 12, 2, 15, 0, tzinfo=tz))
+    assert len(m.tonight) == 2
+    for p in m.tonight:
+        at = datetime.fromisoformat(p["at"])
+        assert p["light"] == cove.entity_id and p["brightness"] == 20 and p["minutes"] == 10
+        assert datetime(2026, 12, 2, 18, 0, tzinfo=tz) <= at <= datetime(2026, 12, 2, 19, 50, tzinfo=tz)
+    # half the window gone: fewer light-ups, never before now
+    m._plan_evening(datetime(2026, 12, 2, 19, 0, tzinfo=tz))
+    assert 1 <= len(m.tonight) <= 2 and all(datetime.fromisoformat(p["at"]) >= datetime(2026, 12, 2, 19, 0, tzinfo=tz) for p in m.tonight)
+    # after the window: nothing tonight
+    m._plan_evening(datetime(2026, 12, 2, 21, 0, tzinfo=tz))
+    assert m.tonight == []
+
+    # a light-up fires
+    m._light_on({"light": cove.entity_id, "minutes": 10, "brightness": 20})(dt_util.now())
+    await hass.async_block_till_done()
+    assert on[-1].data == {"entity_id": cove.entity_id, "brightness_pct": 20}
+
+    # drying: only on the chosen day and minute
+    m._dry_tick(datetime(2026, 12, 3, 15, 5, tzinfo=tz))   # Thursday
+    await hass.async_block_till_done()
+    assert not mode
+    m._dry_tick(datetime(2026, 12, 2, 15, 5, tzinfo=tz))   # Wednesday 15:05
+    await hass.async_block_till_done()
+    assert mode[-1].data == {"entity_id": [ac.entity_id], "hvac_mode": "dry"}
+
+    # a second tap ends it, and the lights it switched on go off
+    await ws.send_json({"id": 6, "type": f"{DOMAIN}/away/run", "mode": "long_term"})
+    r = (await ws.receive_json())["result"]
+    await hass.async_block_till_done()
+    assert r["active"] is False and r["state"]["long_term"]["tonight"] == []
+    assert off[-1].data["entity_id"] == [cove.entity_id]
+
+    # delete and bring back
+    await ws.send_json({"id": 7, "type": f"{DOMAIN}/away/delete", "mode": "im_away"})
+    assert (await ws.receive_json())["result"]["im_away"]["exists"] is False
+    await ws.send_json({"id": 8, "type": f"{DOMAIN}/away/run", "mode": "im_away"})
+    assert not (await ws.receive_json())["success"]
+    await ws.send_json({"id": 9, "type": f"{DOMAIN}/away/restore", "mode": "im_away"})
+    assert (await ws.receive_json())["result"]["im_away"]["exists"] is True

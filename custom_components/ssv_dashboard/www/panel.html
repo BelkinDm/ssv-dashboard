@@ -30,6 +30,16 @@ button{font:inherit;color:inherit;cursor:pointer;margin:0}
 .tab span{font-size:15px;font-weight:700;letter-spacing:.06em;text-transform:uppercase}
 .tab.sel{background:#12302A;color:var(--mint);border-color:#2A5A4A}
 .tab.night{color:var(--text3)}
+/* 1.7.0: tab groups with a thin line between them; the list scrolls when the tabs do not fit (Night stays at the bottom) */
+.tabs{flex:1;min-height:0;display:flex;flex-direction:column;gap:6px;overflow-y:auto;scrollbar-width:none;overscroll-behavior:contain}
+.tabs::-webkit-scrollbar,.scrx::-webkit-scrollbar{display:none}
+.sgl{flex:none;height:1px;background:#1E2A36;margin:6px 14px}
+/* 1.7.0: wherever a list scrolls, a thin line with a slider on its left (below for a sideways strip) */
+.scri{position:absolute;width:3px;border-radius:2px;background:#16212C;pointer-events:none;z-index:2}
+.scri.h{width:auto;height:3px}
+.scri i{position:absolute;left:0;top:0;right:0;border-radius:2px;background:#5E7184}
+.scri.h i{right:auto;bottom:0}
+.scrx{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;flex:none}
 #top{position:absolute;left:216px;top:16px;width:1048px;height:72px;padding:0 12px 0 24px;background:var(--surface);border:1px solid var(--line);border-radius:18px;display:flex;align-items:center;gap:16px}
 #top .ttl{display:flex;flex-direction:column;gap:2px;flex:1;min-width:0}
 #top .eb{font:500 12px var(--mono);letter-spacing:.2em;text-transform:uppercase;color:var(--cool);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -395,6 +405,10 @@ pumpc: '<circle cx="11" cy="13.5" r="7"/><path d="M11 13.5c1-2.2 3-3.2 4.5-3M11 
   x:'<path d="M6 6l12 12M18 6L6 18"/>',
   chev:'<path d="M9 6l6 6-6 6"/>', chevl:'<path d="M15 6l-6 6 6 6"/>',
   more:'<circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/>',
+  check:'<path d="M5 12.5l4.5 4.5L19 7.5"/>',
+  plane:'<path d="M10.5 13.5L3 16v-2l7.5-5V4.5a1.5 1.5 0 0 1 3 0V9l7.5 5v2l-7.5-2.5V18l2.5 2v1.5L12 20.5l-4 1V20l2.5-2z"/>',
+  auto:'<path d="M13 2L4 14h7l-1 8 9-12h-7z"/>',
+  svc:'<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/>',
   scene:'<path d="M12 3l2.2 5.3 5.8.5-4.4 3.8 1.3 5.6L12 15.3 7.1 18.2l1.3-5.6L4 8.8l5.8-.5z"/>',
   full:'<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>',
   edit:'<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13 7l4 4"/>',
@@ -729,7 +743,7 @@ async function connect(){
     else if (m.type === 'auth_invalid') { ws.close(); }
     else if (m.type === 'auth_ok') {
       backoff = 1000; connected = true; setConn('');
-      try { const c = await send({ type:'get_config' }); HA.location = c.location_name || ''; } catch(e){}
+      try { const c = await send({ type:'get_config' }); HA.location = c.location_name || ''; haZone(c.time_zone); } catch(e){}
       try { applyCfg(await send({ type:'ssv_dashboard/panel/get', panel: PANEL.id })); } catch(e){}
       let states; try { states = await send({ type:'get_states' }); } catch (e) { dropSocket(); return; }
       for (const k in S) delete S[k];
@@ -738,6 +752,7 @@ async function connect(){
       ['entity_registry_updated','device_registry_updated','area_registry_updated','floor_registry_updated','label_registry_updated']
         .forEach(t => send({ type:'subscribe_events', event_type:t }).catch(() => {}));
       try { await loadRegistry(); } catch (e) { console.error('[panel] registry', e); }
+      loadAway();
       FC = null; const wId = Object.keys(S).find(k => k.startsWith('weather.'));
       if (wId) { send({ type:'weather/subscribe_forecast', forecast_type:'daily', entity_id:wId }).catch(() => {}); FC_ID = msgId; }
     }
@@ -745,12 +760,11 @@ async function connect(){
     else if (m.type === 'event' && m.id === FC_ID && m.event && m.event.forecast) { FC = m.event.forecast; schedule(); }
     else if (m.type === 'event' && m.event) {
       const et = m.event.event_type;
-      if (!HA_LIVE && m.event.time_fired) { const f = Date.parse(m.event.time_fired); if (!isNaN(f)) HA_OFF = f - Date.now(); }
+      if (m.event.time_fired) { const f = Date.parse(m.event.time_fired); if (!isNaN(f)) HA_OFF = f - Date.now(); }
       if (et === 'state_changed') {
         const d = m.event.data;
         const added = !S[d.entity_id] && d.new_state;
         if (d.new_state) S[d.entity_id] = d.new_state; else delete S[d.entity_id];
-        if (/^sensor\.ssv_time$/.test(d.entity_id) && d.new_state) haTimeSync(d.new_state.state, true);
         const p = pending[d.entity_id]; if (p && d.new_state && (((p.state == null || d.new_state.state === p.state) && pendDone(p, d.new_state)) || (p.state == null && Date.now() - p.t0 > 6000 && !/ing$/.test(d.new_state.state)))) delete pending[d.entity_id];
         if (dbList().some(x => x.state === d.entity_id)) safe(checkDoorbell);
         if (added || !d.new_state) rebuildSoon();
@@ -825,7 +839,8 @@ function tabs(){
   if (avail(M.g.cams).length) t.push(['cameras','Cameras','camera']);
   if (dbList().length) t.push(['intercom','Intercom','bell']);
   if (avail(M.g.alarms).length || avail(M.g.locks).length) t.push(['security','Security','shield']);
-  t.push(['schedule','Schedule','timer']);
+  /* 1.7.0: group 1 — what you plan and run, group 2 — services */
+  t.push(['schedule','Schedule','timer',1], ['scenes','Scenes','scene',1], ['automations','Automations','auto',1], ['services','Services','svc',2]);
   return t.filter(x => x[0] === 'home' || tabOn(x[0]));
 }
 function roomHasAny(r){ return ['lights','ac','heat','covers','temp','hum','openings','locks'].some(k => avail(r[k]).length); }
@@ -833,17 +848,24 @@ function renderSide(){
   const t = tabs();
   if (!t.some(x => x[0] === view) && !(view === 'room' && M && M.byId[UI.room])) view = 'home';
   const villa = PANEL.villa || HA.location || 'Villa';
+  const btn = ([k, label, ic]) => `<button class="tab${k===view || (k==='rooms' && view==='room')?' sel':''}" data-tab="${k}">${svg(ic)}<span>${label}</span></button>`;
+  const groups = [0, 1, 2].map(g => t.filter(x => (x[3] || 0) === g)).filter(g => g.length);
+  const old = $('sidetabs'); const top = old ? old.scrollTop : 0;
   $('side').innerHTML =
     `<div class="brand">${LOGO()}<div class="nm"><b>${esc(villa)}</b><span>${esc(PANEL.place || PANEL.id)}</span></div></div>` +
-    t.map(([k, label, ic]) => `<button class="tab${k===view || (k==='rooms' && view==='room')?' sel':''}" data-tab="${k}">${svg(ic)}<span>${label}</span></button>`).join('') +
-    `<div class="sp"></div><button class="tab night" data-act="night">${svg('moon')}<span>Night</span></button>`;
+    `<div class="tabs" id="sidetabs">${groups.map(g => g.map(btn).join('')).join('<div class="sgl"></div>')}</div>` +
+    `<button class="tab night" data-act="night" style="flex:none">${svg('moon')}<span>Night</span></button>`;
+  if (top) $('sidetabs').scrollTop = top;
 }
 function fmtClock(d){ return d.toLocaleTimeString('en-GB', { hour:'2-digit', minute:'2-digit' }); }
 function fmtDate(d){ return d.toLocaleDateString('en-GB', { weekday:'short', day:'numeric', month:'short' }); }
-/* SSV 2026-10-27: clock comes from Home Assistant (sensor.ssv_time: server time + HA time zone), not from the tablet's own clock */
-var HA_OFF = 0, HA_TZ = 0, HA_TZOK = false, HA_LIVE = false;
-function haTimeSync(iso, live){ const ms = Date.parse(iso); if (isNaN(ms)) return; if (live) { HA_OFF = ms - Date.now(); HA_LIVE = true; } const z = /([+-])(\d\d):?(\d\d)$/.exec(iso); if (z) { HA_TZ = (z[1] === '-' ? -1 : 1) * (+z[2] * 60 + +z[3]); HA_TZOK = true; } }
-function haAt(t){ if (!HA_TZOK) { const s = S['sensor.ssv_time']; if (s && s.state) haTimeSync(s.state, false); } return HA_TZOK ? new Date(t + (HA_TZ + new Date(t).getTimezoneOffset()) * 60000) : new Date(t); }
+/* SSV 1.7.0: clock follows Home Assistant without sensor.ssv_time — server time from the events (time_fired),
+   HA's time zone from get_config; the tablet's own clock and zone are not used */
+var HA_OFF = 0, HA_TZN = '', HA_FMT = null;
+function haZone(z){ if (!z || z === HA_TZN) return; try { HA_FMT = new Intl.DateTimeFormat('en-US', { timeZone: z, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric' }); HA_TZN = z; } catch (e) { HA_FMT = null; } }
+function haTzOff(t){ if (!HA_FMT) return null; try { const p = {}; HA_FMT.formatToParts(new Date(t)).forEach(x => p[x.type] = x.value);
+  return Math.round((Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour % 24, +p.minute, +p.second) - Math.floor(t / 1000) * 1000) / 60000); } catch (e) { return null; } }
+function haAt(t){ const z = haTzOff(t); return z == null ? new Date(t) : new Date(t + (z + new Date(t).getTimezoneOffset()) * 60000); }
 function haNow(){ return haAt(Date.now() + HA_OFF); }
 function greet(){ const h = haNow().getHours(); return h < 5 ? 'Good night' : h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening'; }
 function alerts(){
@@ -867,6 +889,7 @@ function renderTop(){
     cameras: [`Video · ${M ? avail(M.g.cams).length : 0} cameras`, 'Cameras'],
     security: ['Security', 'Security'],
     intercom: ['Intercom', 'Intercom'],
+    scenes: [`Scenes · ${M ? avail(M.g.scenes).length : 0} scenes`, 'Scenes'], automations: ['Automations', 'Automations'], services: ['Services', 'Services'],
     room: (M && M.byId[UI.room]) ? [M.byId[UI.room].floorName || 'Room', M.byId[UI.room].name] : ['Room', 'Room'],
   };
   const [eb, hd] = T[view] || T.home;
@@ -897,9 +920,10 @@ function sceneActive(id){ return UI.lastScene === id && Date.now() - UI.lastScen
 
 function viewHome(){
   const pins = safe(pinnedScenes, []); const all = avail(M.g.scenes);
-  const btns = pins.map(id => `<button class="sc${sceneActive(id) ? ' on' : ''}" data-scene="${id}">${svg(sceneIcon(id))}<span>${esc(NM(id))}</span></button>`);
+  const aw = safe(awayOnHome, []);   /* 1.7.0: at most 6 buttons in the row: house scenes, then the pinned scenes, then All off */
+  const btns = aw.map(awayBtn).concat(pins.slice(0, Math.max(0, 5 - aw.length)).map(id => `<button class="sc${sceneActive(id) ? ' on' : ''}" data-scene="${id}">${svg(sceneIcon(id))}<span>${esc(NM(id))}</span></button>`));
   btns.push(`<button class="sc" data-act="alloff">${svg('power')}<span>All off</span></button>`);
-  btns.push(`<button class="sc" data-act="scenes">${svg('more')}<span>${all.length ? 'More' : 'Scenes'}</span></button>`);   /* always: new scenes are made from here */
+  /* 1.7.0: scenes are made and changed on the Scenes tab, not from Home */
   return `<div class="vw">
     <div style="display:grid;grid-template-columns:repeat(${btns.length},minmax(0,1fr));gap:12px">${btns.join('')}</div>
     <div style="flex:1;min-height:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px">
@@ -1063,19 +1087,22 @@ function applyPreset(id, k){
 }
 
 /* 1.6.5: floor buttons on Climate and Heating, as on Rooms: only the rooms of the chosen floor */
-function floorPick(key, rooms){
+/* 1.7.0: number of devices on per floor, the same badge as on Lights (Climate: AC + floor heating; Heating: walls + floor heating) */
+const climOn = (id) => real(id) && (isRelay(id) ? S[id].state === 'on' : S[id].state !== 'off');
+function floorPick(key, rooms, count){
   const fOf = (r) => r.floor || '_none';
   const fl = M.floors.filter(f => rooms.some(r => r.floor === f.floor_id)).map(f => ({ id: f.floor_id, name: f.name.replace(/\s*floor$/i, '') }));
   if (rooms.some(r => !r.floor) && fl.length) fl.push({ id: '_none', name: 'Other' });
   if (!fl.find(f => f.id === UI['zf_' + key])) UI['zf_' + key] = (fl[0] || {}).id;
   const cur = UI['zf_' + key];
   return { inFloor: (r) => fl.length < 2 || fOf(r) === cur, cur: cur || 'all',
-    btns: fl.length > 1 ? fl.map(f => `<button class="btn fl${f.id === cur ? ' sel' : ''}" data-zf="${f.id}" data-zk="${key}"><span class="fn">${esc(f.name)}</span></button>`).join('') : '' };
+    btns: fl.length > 1 ? fl.map(f => { const sel = f.id === cur; const n = count ? rooms.filter(r => fOf(r) === f.id).reduce((a, r) => a + count(r), 0) : 0;
+      return `<button class="btn fl${sel ? ' sel' : ''}" data-zf="${f.id}" data-zk="${key}"><span class="fn">${esc(f.name)}</span>${count ? lbadge(n, sel) : ''}</button>`; }).join('') : '' };
 }
 function viewClimate(){
   const isAc = (id) => hasLabel(id, ['ac']) || climateKind(id) === 'ac';
   const all = zonesBy(CL.climate).map(({ r, ids }) => Object.assign({}, r, { ac: ids.filter(isAc), heat: ids.filter(id => !isAc(id)) }));
-  const F = floorPick('climate', all); const rooms = all.filter(F.inFloor);
+  const F = floorPick('climate', all, (r) => r.ac.concat(r.heat).filter(climOn).length); const rooms = all.filter(F.inFloor);
   const { items, pager } = paged('climate_' + F.cur, rooms, 4);
   return `<div class="vw" style="gap:${pager || F.btns ? '16px' : '0'}">${pager || F.btns ? `<div class="bar">${F.btns}<div class="sp"></div>${pager}</div>` : ''}
     <div class="grid" style="grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:repeat(2,minmax(0,1fr))">${items.length ? items.map(climateCard).join('') : '<div class="empty" style="grid-column:1/-1">No climate devices</div>'}</div></div>`;
@@ -1110,8 +1137,11 @@ function acBlock(id, roomy){
 /* status under the name: Off / Heating (On) / Run 1:59:59 — the countdown lives here, so the buttons never change size */
 /* 1.6.4: a floor thermostat that is on has two states — Heating (valve open) and Standby (set point reached, waiting) */
 const STANDBY = '<span style="color:var(--amber)">Standby</span>';
-const ufhPhase = (id) => isRelay(id) ? 'On' : attr(id, 'hvac_action') === 'heating' ? 'Heating' : STANDBY;
-const ufhStat = (id, off, onTxt) => { const tid = 'timer.ssv_ufh_' + id.split('.')[1]; return off ? 'Off' : tOn(tid) ? 'Run · ' + cdSpan(tid) : isRelay(id) ? onTxt : ufhPhase(id); };
+/* 1.7.0: floor heating mode by labels — On Off Only: only ⏻ (no set point); Thermostat: ⏻ + set point, Heating / Standby;
+   no label: by the device (relay = On / Off, climate = thermostat) */
+const ufhPlain = (id) => isRelay(id) || (hasLabel(id, ['on_off_only']) && !hasLabel(id, ['thermostat']));
+const ufhPhase = (id) => ufhPlain(id) ? 'On' : attr(id, 'hvac_action') === 'heating' ? 'Heating' : STANDBY;
+const ufhStat = (id, off, onTxt) => { const tid = 'timer.ssv_ufh_' + id.split('.')[1]; return off ? 'Off' : tOn(tid) ? 'Run · ' + cdSpan(tid) : ufhPlain(id) ? onTxt : ufhPhase(id); };
 /* floor heating on a relay (valve): On / Off and Run, no set point (Home Assistant thermostat = climate, made on the SSV page) */
 const isRelay = (id) => /^(switch|input_boolean)\./.test(id);
 function relayBlock(id){
@@ -1121,15 +1151,15 @@ function relayBlock(id){
 }
 function heatLine(id){
   const relay = isRelay(id); const s = st(id); const na = !real(id); const off = na || (relay ? s.state !== 'on' : s.state === 'off');
-  const sp = relay ? null : attr(id, 'temperature');
-  return `<button class="ln" data-tab="heating" style="min-height:0;height:40px;padding:0 12px;flex:none">${svg('waves', `color:${off ? 'var(--text2)' : 'var(--heat)'}`)}<b>${esc(heatLabel(id))}</b><em class="${off ? '' : 'heat'}">${na ? 'Unavailable' : off ? 'Off' : ufhStat(id, false, relay ? 'On' : 'Heating')}${!off && sp != null ? ' · ' + fmtT(sp) + '°' : ''}</em></button>`;
+  const sp = ufhPlain(id) ? null : attr(id, 'temperature');
+  return `<button class="ln" data-tab="heating" style="min-height:0;height:40px;padding:0 12px;flex:none">${svg('waves', `color:${off ? 'var(--text2)' : 'var(--heat)'}`)}<b>${esc(heatLabel(id))}</b><em class="${off ? '' : 'heat'}">${na ? 'Unavailable' : off ? 'Off' : ufhStat(id, false, ufhPlain(id) ? 'On' : 'Heating')}${!off && sp != null ? ' · ' + fmtT(sp) + '°' : ''}</em></button>`;
 }
 const blkLabel = (id) => heatLabel(id).replace(/^Floor heating$/, 'Floor heat');
 function heatBlock(id){
   if (isRelay(id)) return relayBlock(id);
   const s = st(id); const na = !real(id); const off = s.state === 'off' || na;
   return `<div class="blk ${off?'':'heat'}"><div class="row" style="gap:8px"><div class="lab">${svg('waves', `color:${off?'var(--text2)':'var(--heat)'}`)}<div class="col"><b style="color:${off?'var(--soft)':'var(--heat)'}">${esc(blkLabel(id))}</b><span class="s" style="color:${off?'var(--text3)':'var(--heat)'}">${na?'Unavailable':off?'Off':ufhPhase(id)}</span></div></div>
-    ${stepper(id, off)}<button class="btn sq${off?'':' sel'}" data-mode="${id}" data-m="${off?'heat':'off'}" aria-label="Power">${svg('power')}</button></div>${schedChip([id])}</div>`;
+    ${ufhPlain(id) ? '' : stepper(id, off)}<button class="btn sq${off?'':' sel'}" data-mode="${id}" data-m="${off?'heat':'off'}" aria-label="Power">${svg('power')}</button></div>${schedChip([id])}</div>`;
 }
 function ufhRuns(id){
   const r = CFG && CFG.runs && CFG.runs[id]; const tid = 'timer.ssv_ufh_' + id.split('.')[1];
@@ -1316,15 +1346,32 @@ function render(){
   safe(renderSide); safe(renderTop);
   if (dragging && dragging.active) return;
   if (!M) { $('view').innerHTML = `<div class="empty">${connected ? 'Loading house…' : 'Connecting…'}</div>`; return; }
-  const v = { home:viewHome, rooms:viewRooms, lights:viewLights, climate:viewClimate, curtains:viewCurtains, water:viewWater, cameras:viewCameras, security:viewSecurity, intercom:viewIntercom, heating:viewHeating, schedule:viewSchedule, room:viewRoom }[view] || viewHome;
+  const v = { home:viewHome, rooms:viewRooms, lights:viewLights, climate:viewClimate, curtains:viewCurtains, water:viewWater, cameras:viewCameras, security:viewSecurity, intercom:viewIntercom, heating:viewHeating, schedule:viewSchedule, scenes:viewScenes, automations:viewAutomations, services:viewServices, room:viewRoom }[view] || viewHome;
   $('view').innerHTML = safe(v, UNAVAILABLE);
   if ($('night').classList.contains('show')) safe(renderNight);
-  if (ovKind === 'scenes') safe(openScenes);
   if (ovKind === 'door') safe(refreshDoorOv);
   safe(mountRtc);
 }
 
 const stage = $('stage');
+/* 1.7.0: scroll mark — a thin line with a slider on the left of every list that scrolls (below a sideways strip) */
+const SCR_V = '.tabs, .sxbody, .pkrs, .pkds, .pkl, #ov .dlg > div[style*="overflow:auto"], #ov .dlg > div[style*="overflow-y:auto"]', SCR_H = '.scrx';
+let scrRaf = 0; const scrObs = new MutationObserver((recs) => { if (recs.some(r => [...r.addedNodes, ...r.removedNodes].some(n => !(n.classList && n.classList.contains('scri'))))) scrSoon(); });
+function scrSoon(){ if (!scrRaf) scrRaf = requestAnimationFrame(() => { scrRaf = 0; safe(scrMarks); }); }
+function scrMarks(){
+  document.querySelectorAll('.scri').forEach(b => { if (!b._for || !b._for.isConnected) b.remove(); });
+  const one = (el, h) => { const host = el.offsetParent; if (!host) return; let b = el._scri;
+    const tot = h ? el.scrollWidth : el.scrollHeight, vis = h ? el.clientWidth : el.clientHeight, pos = h ? el.scrollLeft : el.scrollTop;
+    if (tot <= vis + 2) { if (b) { b.remove(); el._scri = null; } return; }
+    if (!b || b.parentNode !== host) { if (b) b.remove(); b = document.createElement('div'); b.className = 'scri' + (h ? ' h' : ''); b.innerHTML = '<i></i>'; b._for = el; el._scri = b; host.appendChild(b); }
+    if (!el._scrOn) { el._scrOn = true; el.addEventListener('scroll', scrSoon, { passive: true }); }
+    const L = h ? el.offsetWidth : el.offsetHeight; const sz = Math.max(28, L * vis / tot), off = (L - sz) * pos / Math.max(1, tot - vis), t = b.firstChild;
+    if (h) { b.style.cssText = `left:${el.offsetLeft}px;top:${el.offsetTop + el.offsetHeight + 4}px;width:${el.offsetWidth}px`; t.style.width = sz + 'px'; t.style.left = off + 'px'; }
+    else { b.style.cssText = `left:${Math.max(0, el.offsetLeft - 7)}px;top:${el.offsetTop}px;height:${el.offsetHeight}px`; t.style.height = sz + 'px'; t.style.top = off + 'px'; } };
+  document.querySelectorAll(SCR_V).forEach(el => one(el, false)); document.querySelectorAll(SCR_H).forEach(el => one(el, true));
+  scrObs.takeRecords();
+}
+scrObs.observe(document.body, { childList: true, subtree: true }); addEventListener('resize', scrSoon);
 let lpTimer = 0, suppressClick = false;
 function paintTile(el, v){
   el.classList.toggle('on', v > 0);
@@ -1396,7 +1443,9 @@ stage.addEventListener('click', (e) => {
   const d = el.dataset;
   if (d.ack) { acked[d.ack] = S[d.ack] && S[d.ack].last_changed; store.set('acked', acked); checkHazards(); return; }
   if (d.tab) { view = d.tab; closeOv(); render(); return; }
-  if (d.pg) { UI.page[d.pg] = (UI.page[d.pg] || 0) + (+d.d); ovKind === 'scenes' ? openScenes() : render(); return; }
+  if (d.pg) { UI.page[d.pg] = (UI.page[d.pg] || 0) + (+d.d); render(); return; }
+  if (d.sroom != null) { UI.sceneRoom = d.sroom || null; render(); return; }
+  if (d.svcreq) { toast('Coming soon'); return; }
   if (d.goroom) { UI.room = d.goroom; view = 'room'; render(); return; }
   if (d.goroomold) { const r = M.byId[d.goroom]; const go = d.go || 'lights';
     if (go === 'lights' && avail(r.lights).length) { UI.lightRoom = r.id; view = 'lights'; }
@@ -1424,7 +1473,7 @@ stage.addEventListener('click', (e) => {
   if (d.homelights) { const x = homeLightGroups().find(g => g.room.id === d.homelights); if (x) setLights(x.ids, !x.ids.some(id => real(id) && isOn(id))); return; }
   if (d.hatoggle) { call('homeassistant', 'toggle', {}, { entity_id: d.hatoggle }); return; }
   if (d.roomlights) { const r = M.byId[d.roomlights]; setLights(r.lights, !lightsOnIn(r).length); return; }
-  if (d.scene) { runScene(d.scene); if (ovKind === 'scenes') openScenes(); return; }
+  if (d.scene) { runScene(d.scene); render(); return; }
   if (d.bp != null && d.id) { setBri(d.id, +d.bp); closeOv(); return; }
   if (d.preset) { applyPreset(d.id, d.preset); return; }
   if (d.tmp) { stepTemp(d.tmp, +d.d); return; }
@@ -1542,13 +1591,13 @@ function homeClimateCard(){
     let txt, cls;
     if (na) { txt = 'Unavailable'; cls = 'dim'; }
     else if (off) { txt = 'Off'; cls = 'dim'; }
-    else if (dom !== 'climate') { txt = 'On'; cls = 'heat'; }
+    else if (dom !== 'climate' || (!ac && ufhPlain(x.id))) { txt = 'On'; cls = 'heat'; }
     else if (ac) { txt = { cooling:'Cooling', heating:'Heating', idle:'Idle', drying:'Drying', fan:'Fan' }[s.attributes.hvac_action] || MODE[s.state] || s.state; cls = /heat/.test(act) ? 'heat' : txt === 'Idle' ? 'amber' : 'cool'; }
     else { const h = s.attributes.hvac_action === 'heating'; txt = h ? 'Heating' : 'Standby'; cls = h ? 'heat' : 'amber'; }
     const col = { heat:'var(--heat)', cool:'var(--cool)', amber:'var(--amber)', dim:'var(--text2)' }[cls];
     const modes = s.attributes.hvac_modes || []; const onMode = ac ? (modes.includes('cool') ? 'cool' : modes.find(m => m !== 'off') || 'cool') : (modes.includes('heat') ? 'heat' : modes.find(m => m !== 'off') || 'heat');
     const right = dom === 'climate'
-      ? `<div class="row hcc" style="flex:none;gap:8px">${stepper(x.id, off)}<button class="btn sq${off ? '' : ' sel'}" data-mode="${x.id}" data-m="${off ? onMode : 'off'}" aria-label="${esc(x.label)} power"${na ? ' disabled' : ''}>${svg('power')}</button></div>`
+      ? `<div class="row hcc" style="flex:none;gap:8px">${!ac && ufhPlain(x.id) ? '' : stepper(x.id, off)}<button class="btn sq${off ? '' : ' sel'}" data-mode="${x.id}" data-m="${off ? onMode : 'off'}" aria-label="${esc(x.label)} power"${na ? ' disabled' : ''}>${svg('power')}</button></div>`
       : `<button class="sw${off ? '' : ' on'}" data-hatoggle="${x.id}" aria-label="${esc(x.label)}"><i></i></button>`;
     return (i ? '<div class="hr"></div>' : '') + `<div class="row hcr" style="height:72px" title="${esc(x.label)}">${svg(ac ? 'snow' : 'waves', 'width:24px;height:24px;flex:none;color:' + col)}<div class="col"><div class="n" style="font-size:18px">${esc(x.r.name)}</div><div class="s ${cls}"${cls === 'amber' ? ' style="color:var(--amber)"' : ''}>${esc(txt)}${t !== null ? ' · ' + fmtT(t) + '°' : ''}</div></div>${right}</div>`; }).join('');
   return `<section class="card" aria-label="Climate" style="padding:24px">
@@ -1588,15 +1637,15 @@ function ufhHeatCard(z){
   return `<div class="card${off ? '' : ' heat'}${na ? ' na' : ''}" style="gap:10px">
       <div class="row"><div class="col"><div class="e w">${esc(z.r.name)}</div><div class="s">Floor heating</div></div>${svg('waves', `width:30px;height:30px;color:${off ? 'var(--text2)' : 'var(--heat)'}`)}</div>
       <div style="flex:1;display:flex;align-items:center;justify-content:space-between;gap:16px">
-        <div class="col" style="gap:6px"><div style="font-size:64px;font-weight:200;letter-spacing:-.04em;line-height:1;font-variant-numeric:tabular-nums">${cur != null ? fmtT(cur) : '--'}<span style="font-size:24px;color:var(--text2);margin-left:4px">°C</span></div><div class="s hst${off ? '' : ' heat'}" style="font-size:14px">${na ? 'Unavailable' : ufhStat(id, off, relay ? 'On' : 'Heating')}</div></div>
-        ${relay ? '' : `<div class="row" style="flex:none;gap:10px">${stepper(id, off)}</div>`}</div>
+        <div class="col" style="gap:6px"><div style="font-size:64px;font-weight:200;letter-spacing:-.04em;line-height:1;font-variant-numeric:tabular-nums">${cur != null ? fmtT(cur) : '--'}<span style="font-size:24px;color:var(--text2);margin-left:4px">°C</span></div><div class="s hst${off ? '' : ' heat'}" style="font-size:14px">${na ? 'Unavailable' : ufhStat(id, off, ufhPlain(id) ? 'On' : 'Heating')}</div></div>
+        ${ufhPlain(id) ? '' : `<div class="row" style="flex:none;gap:10px">${stepper(id, off)}</div>`}</div>
       <div style="height:40px;flex:none;display:flex">${schedChip([id])}</div><div class="row" style="gap:10px;flex:none">${r.map((m, i) => `<button class="btn${timed && dur === durStr(m).replace(/^0/, '') ? ' sel' : ' ghost'}" data-urun="${id}" data-min="${m}" style="gap:8px;flex:1 1 0;min-width:0">${i ? '' : WI.run}<span style="text-transform:none">${fmtMin(m)}</span></button>`).join('')}<button class="btn${off ? ' ghost' : ' sel'}" ${off ? 'data-hman' : 'data-hoff'}="${id}" style="gap:8px;flex:1 1 0;min-width:0">${WI.off}${off ? 'Off' : 'On'}</button></div></div>`;
 }
 function viewHeating(){
   const all = [];
   zonesBy(CL.wall).forEach(({ r, ids }) => ids.forEach(id => all.push({ r, id })));
   ufhZones().forEach(({ r, ids }) => ids.forEach(id => all.push({ r, id, ufh: true })));
-  const F = floorPick('heating', Array.from(new Set(all.map(z => z.r))));
+  const F = floorPick('heating', Array.from(new Set(all.map(z => z.r))), (r) => all.filter(z => z.r === r && climOn(z.id)).length);
   /* 1.6.5: a room with both a heated wall and floor heating: the two cards one under the other (cards fill
      columns top to bottom; such pairs go first so they always share a column), then the other zones */
   const zs = all.filter(z => F.inFloor(z.r)); const pairs = [], singles = [];
@@ -2061,19 +2110,128 @@ function sxCall(service, data){
 }
 const sxErr = (e) => (e && (e.message || e.translation_key)) || 'Not saved';
 
-/* ---- scenes list: run · manage (edit / delete your own) · new ---- */
-function openScenes(){
+/* ---- 1.7.0: Scenes tab (was a window from Home): run · manage (edit / delete your own) · new, rooms in a strip ---- */
+function openScenes(){ if (ovKind) closeOv(); view = 'scenes'; render(); }
+function sceneRooms(id){ const out = new Set(); const add = (e) => { const a = areaOf(e); if (a && M.byId[a]) out.add(a); else { const r = labelRoom(e); if (r) out.add(r.id); } };
+  add(id); (attr(id, 'entity_id') || []).forEach(add); return out; }
+function viewScenes(){
   const all = avail(M.g.scenes).slice().sort(sceneCmp); const pins = pinnedScenes();
-  const { items, pager } = paged('scenes', all, 12);
-  openOv(`<div class="dlg wide"><div class="row" style="height:56px"><div class="col"><div style="font-size:30px;font-weight:300;letter-spacing:-.02em">Scenes</div><div class="s">${all.length} scenes · ${all.filter(isUserScene).length} yours</div></div>${pager}<button class="btn sq" data-act="close" aria-label="Close">${svg('x')}</button></div>
-    <div class="sxgrid" style="flex:1;min-height:0;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));grid-template-rows:repeat(3,minmax(0,1fr));gap:16px">${items.map(id => { const mine = isUserScene(id);
+  const inR = (rid) => all.filter(id => sceneRooms(id).has(rid));
+  const rs = M.rooms.filter(r => inR(r.id).length);
+  if (UI.sceneRoom && !rs.find(r => r.id === UI.sceneRoom)) UI.sceneRoom = null;
+  const list = UI.sceneRoom ? inR(UI.sceneRoom) : all;
+  const aw = UI.sceneRoom ? [] : awayModes(SX.manage);
+  const { items, pager } = paged('scenes_' + (UI.sceneRoom || 'all'), aw.concat(list), 12);
+  const chip = (k, name, n) => { const sel = (UI.sceneRoom || '') === k; return `<button class="btn${sel ? ' sel' : ''}" data-sroom="${k}" style="flex:none;min-width:max-content">${esc(name)}${lbadge(n, sel)}</button>`; };
+  const strip = rs.length ? `<div class="scrx">${chip('', 'All rooms', all.length)}${rs.map(r => chip(r.id, r.name, inR(r.id).length)).join('')}</div>` : '';
+  const tiles = items.map(id => { if (/^away:/.test(id)) return awayTile(id.slice(5)); const mine = isUserScene(id);
       const tap = SX.manage ? (mine ? `data-sxedit="${id}"` : '') : `data-scene="${id}"`;
       const sub = SX.manage ? (mine ? 'Tap to change' : 'Made by installer') : sceneActive(id) ? 'Active' : 'Tap to run';
       return `<button class="sct${sceneActive(id) && !SX.manage ? ' on' : ''}" ${tap} style="position:relative${SX.manage && !mine ? ';opacity:.45' : ''}"><div class="row" style="justify-content:space-between"><div class="d">${svg(sceneIcon(id))}</div>${SX.manage ? (mine ? svg('edit', 'color:var(--mint)') : svg('lock', 'color:var(--text3)')) : pins.includes(id) ? '<span class="pin">Home</span>' : ''}</div>
-        <div class="col" style="flex:none"><div class="t" style="font-size:19px">${esc(NM(id))}</div><div class="s${sceneActive(id) && !SX.manage ? ' mint' : ''}">${sub}</div></div></button>`; }).join('')}</div>
-    <div class="row" style="gap:10px"><div class="s" style="flex:1;font-size:13px">${SX.manage ? 'Your scenes can be changed or deleted' : 'Tap = run'}</div>
-      <button class="btn f${SX.manage ? ' sel' : ''}" data-sxmanage="1" style="height:60px">${svg('edit')}${SX.manage ? 'Done' : 'Manage'}</button>
-      <button class="btn f sel" data-sxnew="1" style="height:60px">${svg('plus')}New scene</button></div></div>`, 'scenes');
+        <div class="col" style="flex:none"><div class="t" style="font-size:19px">${esc(NM(id))}</div><div class="s${sceneActive(id) && !SX.manage ? ' mint' : ''}">${sub}</div></div></button>`; }).join('');
+  return `<div class="vw">
+    <div class="bar"><div class="s" style="font-size:13px">${all.length} scenes · ${all.filter(isUserScene).length} yours${SX.manage ? ' · your scenes can be changed or deleted' : ''}</div><div class="sp"></div>${pager}
+      <button class="btn f${SX.manage ? ' sel' : ''}" data-sxmanage="1">${svg('edit')}${SX.manage ? 'Done' : 'Manage'}</button>
+      <button class="btn f sel" data-sxnew="1">${svg('plus')}New scene</button></div>
+    ${strip}
+    <div class="grid scg" style="grid-template-columns:repeat(4,minmax(0,1fr));grid-template-rows:repeat(3,minmax(0,1fr))">${tiles || `<div class="empty" style="grid-column:1/-1;grid-row:1/-1">${all.length ? 'No scenes in this room' : 'No scenes yet · tap New scene'}</div>`}</div></div>`;
+}
+/* ---- 1.7.0: I'm away / Long Term away — house scenes of the 10″ panels (labels Away and Long Term) ---- */
+let AWAY = null, awayT = 0, AE = null;
+const AW = { im_away: { name: "I'm away", icon: 'door' }, long_term: { name: 'Long Term away', icon: 'plane' } };
+const bigPanel = () => !window.SSV_PHONE && (!CFG || !CFG.type || CFG.type === 'wall');
+async function loadAway(){ clearTimeout(awayT); awayT = setTimeout(loadAway, 60000);
+  try { AWAY = await send({ type: 'ssv_dashboard/away/get' }); schedule(); } catch (e) {} }
+const awayHas = (m) => bigPanel() && AWAY && AWAY[m] && AWAY[m].exists;
+const awayOnHome = () => ['im_away', 'long_term'].filter(m => awayHas(m) && AWAY[m].home);
+const awayActive = (m) => m === 'long_term' && AWAY && AWAY.long_term.active;
+function awayModes(manage){ if (!bigPanel() || !AWAY) return []; return ['im_away', 'long_term'].filter(m => AWAY[m].exists || manage).map(m => 'away:' + m); }
+const awayBtn = (m) => `<button class="sc${awayActive(m) ? ' on' : ''}" data-away="${m}">${svg(AW[m].icon)}<span>${esc(AW[m].name)}</span></button>`;
+function awaySub(m){ const A = AWAY[m];
+  if (m === 'im_away') return `Turns off ${A.devices} device${A.devices === 1 ? '' : 's'}`;
+  return A.active ? 'On · tap to end' : 'Lights now and then · AC drying'; }
+function awayTile(m){ const A = AWAY[m];
+  if (!A.exists) return `<button class="sct" data-awayadd="${m}" style="border-style:dashed;opacity:.7"><div class="row"><div class="d">${svg('plus')}</div></div><div class="col" style="flex:none"><div class="t" style="font-size:19px">${esc(AW[m].name)}</div><div class="s">Deleted · tap to add back</div></div></button>`;
+  const on = awayActive(m) && !SX.manage;
+  return `<button class="sct${on ? ' on' : ''}" ${SX.manage ? `data-awayedit="${m}"` : `data-away="${m}"`}><div class="row" style="justify-content:space-between"><div class="d">${svg(AW[m].icon)}</div>${SX.manage ? svg('edit', 'color:var(--mint)') : A.home ? '<span class="pin">Home</span>' : ''}</div>
+    <div class="col" style="flex:none"><div class="t" style="font-size:19px">${esc(AW[m].name)}</div><div class="s${on ? ' mint' : ''}">${SX.manage ? 'Tap to change' : awaySub(m)}</div></div></button>`; }
+async function awayCall(type, data){ const r = await send(Object.assign({ type: 'ssv_dashboard/away/' + type }, data || {})); if (r && (r.state || r.im_away)) AWAY = r.state || r; schedule(); return r; }
+async function awayRun(m){
+  try { const r = await awayCall('run', { mode: m });
+    toast(m === 'im_away' ? `I'm away · ${r.off} device${r.off === 1 ? '' : 's'} off` : r.active ? 'Long Term away is on' : 'Long Term away ended'); }
+  catch (e) { toast('Not done · ' + sxErr(e)); } }
+/* editor: Show on Home, delete; Long Term away also the evening lights and the weekly AC drying */
+const AW_FROM = ['sunset', '17:00', '18:00', '19:00', '20:00', '21:00'], AW_TO = ['21:00', '22:00', '23:00', '00:00', '01:00', '02:00'];
+const AW_DRY_T = ['09:00', '10:00', '11:00', '12:00', '13:00', '14:00', '15:00', '16:00', '17:00'], AW_DRY_M = [30, 60, 90, 120, 180];
+function openAwayEd(m){ const A = AWAY[m]; AE = { mode: m, home: !!A.home, light: Object.assign({}, A.light || {}), dry: Object.assign({}, A.dry || {}), confirm: false, busy: false, err: '' }; awayPaint(); }
+const awStep = (k, txt) => `<button class="btn sq" data-awst="${k}" data-d="-1" aria-label="Lower">${svg('minus')}</button><div class="sxval" style="min-width:110px">${txt}</div><button class="btn sq" data-awst="${k}" data-d="1" aria-label="Raise">${svg('plus')}</button>`;
+function awayPaint(){
+  const E = AE; if (!E) return; const A = AWAY[E.mode]; const rows = [];
+  rows.push(`<div class="sxblk"><div class="sxrow"><span class="lbl">Home</span><button class="btn${E.home ? ' sel' : ''}" data-awhome="1">${svg(E.home ? 'check' : 'plus', 'width:18px;height:18px')}One of the scene buttons on Home</button></div></div>`);
+  if (E.mode === 'im_away') rows.push(`<div class="sxblk"><div class="s" style="font-size:14px;line-height:1.6">Turns off everything labelled <b>Away</b> — ${A.devices} device${A.devices === 1 ? '' : 's'} now. The installer chooses them with the label.</div></div>`);
+  else { const L = E.light, D = E.dry;
+    const nm = (ids) => ids.length ? ids.map(id => esc(NM(id))).join(', ') : 'none';
+    rows.push(`<div class="sxblk"><div class="e">Lights in the evening</div>
+      <div class="sxrow"><span class="lbl">From</span>${awStep('from', L.from === 'sunset' ? 'Sunset' : L.from)}<span class="lbl" style="margin-left:12px">Till</span>${awStep('to', L.to)}</div>
+      <div class="sxrow"><span class="lbl">Times</span>${awStep('cmin', L.count[0])}<span class="lbl" style="margin-left:12px;width:auto">to</span>${awStep('cmax', L.count[1])}</div>
+      <div class="sxrow"><span class="lbl">Minutes</span>${awStep('mmin', L.minutes[0])}<span class="lbl" style="margin-left:12px;width:auto">to</span>${awStep('mmax', L.minutes[1])}</div>
+      <div class="sxrow"><span class="lbl">Brightness</span>${awStep('bmin', L.brightness[0] + ' %')}<span class="lbl" style="margin-left:12px;width:auto">to</span>${awStep('bmax', L.brightness[1] + ' %')}</div>
+      <div class="s" style="font-size:13px">${A.lights_by_label ? 'Lights labelled Long Term' : 'No light labelled Long Term — the Cove lights'}: ${nm(A.lights)}</div>
+      ${A.active && A.tonight && A.tonight.length ? `<div class="s" style="font-size:13px">Tonight: ${A.tonight.map(t => fmtClock(haAt(Date.parse(t.at))) + ' ' + esc(NM(t.light)) + ' ' + t.minutes + ' min').join(' · ')}</div>` : ''}</div>`);
+    rows.push(`<div class="sxblk"><div class="e">AC drying once a week</div>
+      <div class="sxrow"><span class="lbl">Day</span>${DAYS.map(([k, n], i) => `<button class="btn${D.day === i ? ' sel' : ''}" data-awday="${i}">${n}</button>`).join('')}</div>
+      <div class="sxrow"><span class="lbl">Time</span>${awStep('dtime', D.time)}<span class="lbl" style="margin-left:12px">For</span>${awStep('dmin', fmtBack(D.minutes))}</div>
+      <div class="s" style="font-size:13px">Air conditioners with a Dry mode: ${nm(A.acs)}</div></div>`); }
+  const del = E.confirm ? `<button class="btn danger f" data-awdelok="1">Delete “${esc(AW[E.mode].name)}”?</button><button class="btn f" data-awdelno="1">Keep</button>` : `<button class="btn f" data-awdel="1" style="color:#F0AFA3">${svg('x')}Delete</button>`;
+  openOv(`<div class="dlg wide" style="gap:14px"><div class="row" style="gap:10px"><div class="col"><div style="font-size:30px;font-weight:300;letter-spacing:-.02em">${esc(AW[E.mode].name)}</div><div class="s">House scene · 10″ panels</div></div><div class="sp"></div><button class="btn sq" data-awclose="1" aria-label="Close">${svg('x')}</button></div>
+    <div class="sxbody">${rows.join('')}</div>${E.err ? `<div class="sxerr">${esc(E.err)}</div>` : ''}
+    <div class="row" style="gap:10px;flex-wrap:wrap">${del}<div class="sp"></div><button class="btn f" data-awclose="1">Cancel</button><button class="btn f sel" data-awsave="1" ${E.busy ? 'disabled' : ''}>${E.busy ? 'Saving…' : 'Save'}</button></div></div>`, 'awayed');
+}
+function awStepVal(k, d){ const L = AE.light, D = AE.dry; const mv = (list, v) => list[Math.min(list.length - 1, Math.max(0, (list.indexOf(v) < 0 ? 0 : list.indexOf(v)) + d))];
+  const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+  if (k === 'from') L.from = mv(AW_FROM, L.from); else if (k === 'to') L.to = mv(AW_TO, L.to);
+  else if (k === 'cmin') L.count = [clamp(L.count[0] + d, 1, L.count[1]), L.count[1]]; else if (k === 'cmax') L.count = [L.count[0], clamp(L.count[1] + d, L.count[0], 10)];
+  else if (k === 'mmin') L.minutes = [clamp(L.minutes[0] + d * 5, 5, L.minutes[1]), L.minutes[1]]; else if (k === 'mmax') L.minutes = [L.minutes[0], clamp(L.minutes[1] + d * 5, L.minutes[0], 120)];
+  else if (k === 'bmin') L.brightness = [clamp(L.brightness[0] + d * 5, 5, L.brightness[1]), L.brightness[1]]; else if (k === 'bmax') L.brightness = [L.brightness[0], clamp(L.brightness[1] + d * 5, L.brightness[0], 100)];
+  else if (k === 'dtime') D.time = mv(AW_DRY_T, D.time); else if (k === 'dmin') D.minutes = mv(AW_DRY_M, D.minutes); }
+async function awaySave(){ const E = AE; E.busy = true; E.err = ''; awayPaint();
+  const settings = { home: E.home }; if (E.mode === 'long_term') { settings.light = E.light; settings.dry = E.dry; }
+  try { await awayCall('save', { mode: E.mode, settings }); AE = null; closeOv(); toast(`“${AW[E.mode].name}” saved`); render(); }
+  catch (e) { E.busy = false; E.err = sxErr(e); awayPaint(); } }
+stage.addEventListener('click', (e) => {
+  const el = e.target.closest('button'); if (!el) return; const d = el.dataset;
+  if (d.away) { awayRun(d.away); return; }
+  if (d.awayedit) { openAwayEd(d.awayedit); return; }
+  if (d.awayadd) { awayCall('restore', { mode: d.awayadd }).then(() => toast(`“${AW[d.awayadd].name}” added back`)).catch(() => {}); return; }
+  if (!AE) return;
+  if (d.awclose) { AE = null; closeOv(); return; }
+  if (d.awhome) { AE.home = !AE.home; awayPaint(); return; }
+  if (d.awst) { awStepVal(d.awst, +d.d); awayPaint(); return; }
+  if (d.awday != null) { AE.dry.day = +d.awday; awayPaint(); return; }
+  if (d.awsave) { awaySave(); return; }
+  if (d.awdel) { AE.confirm = true; awayPaint(); return; }
+  if (d.awdelno) { AE.confirm = false; awayPaint(); return; }
+  if (d.awdelok) { const m = AE.mode; awayCall('delete', { mode: m }).then(() => { AE = null; closeOv(); toast(`“${AW[m].name}” deleted`); render(); }).catch((er) => { AE.err = sxErr(er); awayPaint(); }); return; }
+});
+
+/* 1.7.0: Automations — the tab is there, the editor comes in a later version */
+function viewAutomations(){
+  return `<div class="vw"><div class="card" style="flex:1;align-items:center;justify-content:center;text-align:center;gap:14px">${svg('auto', 'width:48px;height:48px;color:var(--text2)')}
+    <div style="font-size:30px;font-weight:300;letter-spacing:-.02em">Automations</div><div class="s" style="font-size:14px;max-width:520px;line-height:1.6">Your own automations — when the temperature, a scene, a camera or a door does something, do this. Coming in a future version.</div></div></div>`;
+}
+/* 1.7.0: Services — test page: client ID, subscription, what can be added. No actions yet */
+function viewServices(){
+  const feats = [['Voice control', 'bell', false], ['Energy monitoring', 'flame', Object.keys(S).some(id => hasLabel(id, ['energy_solar', 'energy_grid', 'energy_home', 'energy_battery']))],
+    ['CCTV', 'camera', avail(M.g.cams).length > 0], ['Irrigation', 'sprinkler', false], ['Curtains and blinds', 'curtains', curtEnts().length > 0], ['Hot water and recirculation', 'water', wEnts().length > 0]];
+  const dot = (c, t) => `<span class="row" style="gap:6px;flex:none"><span style="width:8px;height:8px;border-radius:4px;background:${c}"></span>${t}</span>`;
+  return `<div class="vw"><div class="grid svcg" style="grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:auto minmax(0,1fr)">
+    <div class="card" style="gap:6px"><div class="e">Client ID</div><div style="font:500 30px var(--mono);letter-spacing:.04em;color:var(--text2)">Not assigned yet</div><div class="s">SSV Dashboard ${esc(BUILD)}</div></div>
+    <div class="card" style="gap:10px"><div class="row"><div class="e" style="flex:1">Subscription · support and updates</div><span class="chip">Test page</span></div>
+      <div style="font-size:24px;font-weight:300">Active until —</div><div style="height:6px;border-radius:3px;background:#1E2A36"></div>
+      <div class="row s" style="gap:16px;font-size:12px">${dot('var(--mint)', 'More than 30 days')}${dot('var(--amber)', '30 days or less')}${dot('#E05A5A', 'Ended')}</div></div>
+    <div class="card" style="grid-column:1/-1;gap:0;min-height:0"><div class="e" style="margin-bottom:8px">Add to your smart home</div>
+      ${feats.map(([n, ic, on]) => `<div class="row" style="height:58px;border-top:1px solid var(--line);gap:14px">${svg(ic, 'color:var(--text2)')}<div style="flex:1;font-size:17px">${esc(n)}</div>${on ? '<span class="chip" style="background:#12302A;color:var(--mint)">Installed</span>' : `<button class="btn f" data-svcreq="1" style="height:44px">Request</button>`}</div>`).join('')}</div>
+  </div></div>`;
 }
 
 /* ---- editor ---- */
@@ -2093,7 +2251,12 @@ function sxPaint(){
   const devs = sxDevs(); const chosen = Object.keys(E.v);
   const groups = {}; devs.forEach(id => { const r = sxRoomOf(id); const k = r ? r.id : '_'; (groups[k] = groups[k] || { name: r ? r.name : 'Other', ids: [] }).ids.push(id); });
   const order = M.rooms.map(r => r.id).concat(['_']).filter(k => groups[k]);
-  const devTab = devs.length ? order.map(k => `<div class="col" style="flex:none;gap:8px"><div class="e">${esc(groups[k].name)}</div><div class="sxroom">${groups[k].ids.map(id => `<button class="sxchip${E.v[id] ? ' sel' : ''}" data-sxpick="${id}">${svg(E.v[id] ? 'x' : 'plus', 'width:18px;height:18px')}${esc(sxName(id))}</button>`).join('')}</div></div>`).join('')
+  /* 1.7.0: rooms in a strip that scrolls sideways — pick a room, its devices below (All rooms = the whole list) */
+  if (E.room && !groups[E.room]) E.room = null;
+  const rchip = (k, name, n) => `<button class="sxchip${(E.room || '') === k ? ' sel' : ''}" data-sxroom="${k}" style="flex:none">${esc(name)}${n ? `<span style="font:500 12px var(--mono);color:var(--mint)">${n}</span>` : ''}</button>`;
+  const picked = (k) => groups[k].ids.filter(id => E.v[id]).length;
+  const rstrip = order.length > 1 ? `<div class="scrx">${rchip('', 'All rooms', chosen.length)}${order.map(k => rchip(k, groups[k].name, picked(k))).join('')}</div>` : '';
+  const devTab = devs.length ? order.filter(k => !E.room || k === E.room).map(k => `<div class="col" style="flex:none;gap:8px"><div class="e">${esc(groups[k].name)}</div><div class="sxroom">${groups[k].ids.map(id => `<button class="sxchip${E.v[id] ? ' sel' : ''}" data-sxpick="${id}">${svg(E.v[id] ? 'x' : 'plus', 'width:18px;height:18px')}${esc(sxName(id))}</button>`).join('')}</div></div>`).join('')
     : `<div class="empty">No devices can be used in scenes yet.<br>The installer marks them with the label “Scene Device”.</div>`;
   const setTab = chosen.length ? chosen.map(sxBlock).join('') : `<div class="empty">Choose devices first</div>`;
   const del = E.id ? (E.confirm ? `<button class="btn danger f" data-sxdelok="1">Delete “${esc(E.name || NM(E.id))}”?</button><button class="btn f" data-sxdelno="1">Keep</button>` : `<button class="btn f" data-sxdel="1" style="color:#F0AFA3">${svg('x')}Delete</button>`) : '';
@@ -2101,7 +2264,7 @@ function sxPaint(){
     <div class="row" style="gap:10px"><input class="sxin" id="sxname" maxlength="40" placeholder="Scene name" value="${esc(E.name)}" autocomplete="off"><button class="btn sq" data-sxclose="1" aria-label="Close">${svg('x')}</button></div>
     <div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn f${E.tab === 'devices' ? ' sel' : ''}" data-sxtab="devices">Devices · ${chosen.length}</button><button class="btn f${E.tab === 'settings' ? ' sel' : ''}" data-sxtab="settings" ${chosen.length ? '' : 'disabled'}>Settings</button><button class="btn f${E.tab === 'show' ? ' sel' : ''}" data-sxtab="show">Show on</button>
       <div class="sp"></div>${chosen.length ? `<button class="btn f" data-sxnow="1">${svg('arc')}Take current state</button><button class="btn f" data-sxtry="1">${svg('play')}Try</button>` : ''}</div>
-    <div class="sxbody">${E.tab === 'devices' ? devTab : E.tab === 'show' ? sxShowTab() : setTab}</div>
+    ${E.tab === 'devices' ? rstrip : ''}<div class="sxbody">${E.tab === 'devices' ? devTab : E.tab === 'show' ? sxShowTab() : setTab}</div>
     ${E.err ? `<div class="sxerr">${esc(E.err)}</div>` : ''}
     <div class="row" style="gap:10px;flex-wrap:wrap">${del}<div class="sp"></div><button class="btn f" data-sxclose="1">Cancel</button><button class="btn f sel" data-sxsave="1" ${E.busy ? 'disabled' : ''}>${E.busy ? 'Saving…' : 'Save scene'}</button></div></div>`, 'sceneed');
   const inp = $('sxname'); if (inp) inp.addEventListener('input', () => { E.name = inp.value; });
@@ -2184,6 +2347,7 @@ stage.addEventListener('click', (e) => {
   const E = SX.ed; const inp = $('sxname'); if (inp) E.name = inp.value;
   if (d.sxclose) { SX.ed = null; closeOv(); openScenes(); return; }
   if (d.sxtab) { E.tab = d.sxtab; sxPaint(); return; }
+  if (d.sxroom != null) { E.room = d.sxroom || null; sxPaint(); return; }
   if (d.sxpick) { if (E.v[d.sxpick]) { delete E.v[d.sxpick]; delete E.t[d.sxpick]; } else E.v[d.sxpick] = sxCurrent(d.sxpick); sxPaint(); return; }
   if (d.sxset) { const v = E.v[d.sxset]; let val = d.val; if (['current_position','color_temp_kelvin'].includes(d.k)) val = +val; v[d.k] = val;
     if (d.k === 'state' && dmn(d.sxset) === 'climate' && val !== 'off' && v.temperature == null) v.temperature = attr(d.sxset, 'temperature') ?? 22;
@@ -2201,7 +2365,7 @@ stage.addEventListener('click', (e) => {
   if (d.sxdelno) { E.confirm = false; sxPaint(); return; }
   if (d.sxdelok) { sxDelete(); return; }
 });
-function closeOv(){ ovKind = null; SX.ed = null; if (typeof ED !== 'undefined' && ED) ED.pk = null; const ov = $('ov');
+function closeOv(){ ovKind = null; SX.ed = null; AE = null; if (typeof ED !== 'undefined' && ED) ED.pk = null; const ov = $('ov');
   if (!ov.classList.contains('show')) { ov.innerHTML = ''; return; }
   const t = ++ovSeq; ov.classList.add('out');
   setTimeout(() => { if (t !== ovSeq) return; ov.classList.remove('show', 'out', 'still'); ov.innerHTML = ''; }, 170); }

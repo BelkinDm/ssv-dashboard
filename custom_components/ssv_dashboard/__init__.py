@@ -4,10 +4,11 @@ What this integration does:
   * serves the panel pages at /ssv_dashboard/panel.html, room.html, phone.html;
   * creates the labels the panels read (Light, Curtain, Scene Device, ...);
   * offers user-scene services so the people in the house can make their own (user) scenes safely;
+  * runs the I'm away and Long Term away scenes of the 10″ panels (labels Away and Long Term);
   * shows floor heating on a relay (valve) and makes a Home Assistant thermostat from relay + room sensor;
   * makes the run timers chosen on the SSV Dashboard page and turns heated walls,
     floor heating, hot water and recirculation off when their timer ends;
-  * provides sensor.ssv_time so every panel clock follows Home Assistant;
+  * keeps the panel clocks on Home Assistant's time and time zone (no clock entity since 1.7.0);
   * keeps panels (name, screen, purpose, rooms, attached rooms, tabs) with a label each;
   * tells the installer when a new SSV Dashboard is out;
   * adds an admin-only "SSV Dashboard" page: panels and their dashboards, start page,
@@ -22,12 +23,12 @@ import voluptuous as vol
 
 from homeassistant.components import frontend, panel_custom, websocket_api
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import config_validation as cv
-from homeassistant.helpers import label_registry as lr
+from homeassistant.helpers import entity_registry as er, label_registry as lr
 from homeassistant.loader import async_get_integration
 
+from .away import AwayManager, async_register_ws as async_register_away_ws
 from .const import CONF_NOTIFY, CONF_TIMER_ACTIONS, DOMAIN, LABELS, NAME, SETUP_PANEL, STATIC_URL
 from .http import async_register_files, local_served
 from .labels import ensure_base_labels
@@ -38,7 +39,6 @@ from .timers import async_migrate_timers, async_setup_timers
 from .updates import async_watch_updates, update_info
 
 _LOGGER = logging.getLogger(__name__)
-PLATFORMS = [Platform.SENSOR]
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
 
@@ -53,6 +53,7 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
     websocket_api.async_register_command(hass, ws_update_install)
     async_register_panel_ws(hass)
     async_register_thermostat_ws(hass)
+    async_register_away_ws(hass)
     return True
 
 
@@ -76,6 +77,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     await async_migrate_thermostat_range(hass, store)   # 1.6.4: set point 16–35 °C
     await async_rename_thermostats(hass, store)   # 1.6.5: UFH <Room>
     await async_setup_scenes(hass)
+    away = AwayManager(hass)   # 1.7.0: I'm away and Long Term away
+    await away.async_start()
+    data["away"] = away
     unsubs = [async_setup_start_heating(hass)]   # 1.6.4: floor heating starts at once under the set point
     if entry.options.get(CONF_TIMER_ACTIONS, True):
         unsubs.append(async_setup_timers(hass))
@@ -91,9 +95,19 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         require_admin=True,
         config={"version": data["version"]},
     )
-    await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    _remove_time_sensor(hass)
     entry.async_on_unload(entry.add_update_listener(_reload))
     return True
+
+
+@callback
+def _remove_time_sensor(hass: HomeAssistant) -> None:
+    """1.7.0: sensor.ssv_time is gone (it wrote to the database and the logbook every minute); drop its entry."""
+    reg = er.async_get(hass)
+    for ent in list(reg.entities.values()):
+        if ent.platform == DOMAIN and ent.domain == "sensor" and str(ent.unique_id).endswith("_time"):
+            reg.async_remove(ent.entity_id)
+            _LOGGER.info("Removed %s (no longer used)", ent.entity_id)
 
 
 async def _reload(hass: HomeAssistant, entry: ConfigEntry) -> None:
@@ -101,7 +115,6 @@ async def _reload(hass: HomeAssistant, entry: ConfigEntry) -> None:
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
-    ok = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     data = hass.data[DOMAIN]
     for unsub in data.pop("unsubs", []):
         try:
@@ -109,8 +122,11 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         except ValueError:  # a once-listener that already fired
             pass
     async_unload_scenes(hass)
+    away = data.pop("away", None)
+    if away:
+        away.async_stop()
     frontend.async_remove_panel(hass, SETUP_PANEL)
-    return ok
+    return True
 
 
 _SCENE_INCLUDE = re.compile(r"^scene:\s*!include\s+scenes\.yaml\s*$", re.M)

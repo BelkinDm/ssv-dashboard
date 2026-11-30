@@ -15,11 +15,12 @@ const TYPES = {
   phone:  { label: 'Phone',          file: 'phone.html', icon: 'mdi:cellphone',        aspect: '100%',  style: STYLE_FULL,  admin: { kiosk: true } },
 };
 const TABS = [['rooms', 'Rooms'], ['lights', 'Lights'], ['climate', 'Climate'], ['heating', 'Heating'], ['curtains', 'Curtains'],
-  ['water', 'Water'], ['cameras', 'Cameras'], ['intercom', 'Intercom'], ['security', 'Security'], ['schedule', 'Schedule']];
+  ['water', 'Water'], ['cameras', 'Cameras'], ['intercom', 'Intercom'], ['security', 'Security'], ['schedule', 'Schedule'],
+  ['scenes', 'Scenes'], ['automations', 'Automations'], ['services', 'Services']];
 /* purpose = which tabs are on by default and whether the screen goes to night mode */
 const PURPOSES = {
   residential: { label: 'Residential (villa, apartment)', off: [], night: true },
-  hotel_room:  { label: 'Hotel / guest room',             off: ['cameras', 'security', 'schedule'], night: true },
+  hotel_room:  { label: 'Hotel / guest room',             off: ['cameras', 'security', 'schedule', 'automations', 'services'], night: true },
   office:      { label: 'Office',                         off: ['water'], night: false },
   gym:         { label: 'Gym / spa',                      off: ['water', 'cameras', 'intercom', 'security'], night: false },
   common:      { label: 'Lobby / common area',            off: ['water', 'heating'], night: false },

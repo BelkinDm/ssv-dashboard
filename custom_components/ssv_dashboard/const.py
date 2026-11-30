@@ -22,6 +22,7 @@ LABELS: dict[str, tuple[str, str]] = {
     "climate": ("Climate", "mdi:thermostat"),
     "ac": ("AC", "mdi:air-conditioner"),
     "ufh": ("UFH", "mdi:heating-coil"),
+    "thermostat": ("Thermostat", "mdi:thermostat-box"),
     "heated_wall": ("Heated Wall", "mdi:wall"),
     "t_h": ("Temperature Humidity", "mdi:thermometer-water"),
     "curtain": ("Curtain", "mdi:curtains"),
@@ -35,6 +36,8 @@ LABELS: dict[str, tuple[str, str]] = {
     "scene": ("Scene", "mdi:palette"),
     "scene_device": ("Scene Device", "mdi:palette-outline"),
     "user_scene": ("User Scene", "mdi:account-star"),
+    "away": ("Away", "mdi:home-export-outline"),
+    "long_term": ("Long Term", "mdi:airplane"),
     "home": ("Home", "mdi:home"),
     "water": ("Water", "mdi:water"),
     "hot_water": ("Hot Water", "mdi:water-boiler"),
@@ -53,9 +56,9 @@ LABELS: dict[str, tuple[str, str]] = {
 # Set when a label has no colour yet; a colour chosen by hand is kept.
 LABEL_GROUP_COLOR: dict[str, tuple[str, tuple[str, ...]]] = {
     "lights":   ("yellow", ("light", "on_off_only")),
-    "climate":  ("orange", ("climate", "ac", "ufh", "heated_wall", "t_h")),
+    "climate":  ("orange", ("climate", "ac", "ufh", "thermostat", "heated_wall", "t_h")),
     "curtains": ("purple", ("curtain", "net", "blackout", "roller", "shutter", "left", "right", "both_side")),
-    "scenes":   ("green", ("scene", "scene_device", "user_scene")),
+    "scenes":   ("green", ("scene", "scene_device", "user_scene", "away", "long_term")),
     "water":    ("blue", ("water", "hot_water", "recirculation", "valve", "water_meter")),
     "schedule": ("indigo", ("schedule",)),
     "security": ("red", ("cctv", "alarm", "critical", "doorbell")),
@@ -68,7 +71,8 @@ ROOM_LABEL_COLOR = "grey"       # <Room> labels made for the areas of the panels
 # What each label does — shown in the Labels list at the bottom of the SSV Dashboard page
 LABEL_USE: dict[str, str] = {
     "light": "Lights shown on the panels (also a switch that drives a light)",
-    "on_off_only": "Dimmable light shown as a plain On / Off switch",
+    "on_off_only": "Dimmable light shown as a plain On / Off switch; on floor heating (UFH) — only ⏻, no set point",
+    "thermostat": "Floor heating (UFH) shown as a thermostat: ⏻, set point, Heating / Standby (the default for a climate)",
     "climate": "Climate tab: room thermostats",
     "ac": "Air conditioners (with fan speed buttons on room panels)",
     "ufh": "Floor heating: a climate, or a relay / valve (On / Off and schedules; with a room sensor SSV makes a thermostat)",
@@ -85,6 +89,8 @@ LABEL_USE: dict[str, str] = {
     "scene": "Ready scenes (script.* shown as a scene)",
     "scene_device": "Devices people may use in their own user scenes",
     "user_scene": "Put by SSV on user scenes (made on the panels)",
+    "away": "Turned off by the I'm away scene (10″ panels)",
+    "long_term": "Used by the Long Term away scene: lights switched on now and then in the evening, AC drying once a week",
     "home": "Light or tile picked for the Home page; on a scene — a scene button on Home of the 10″ panels",
     "water": "Water tab (together with a function label)",
     "hot_water": "Water function: hot water / boiler; can get Run buttons",

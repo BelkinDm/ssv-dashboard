@@ -14,6 +14,11 @@ Loading…
 /* ===== SSV phone layout (overrides the 1280x800 wall-panel stage) ===== */
 html,body{overflow:hidden;height:100%;overscroll-behavior:none}
 #stage{position:fixed!important;inset:0!important;width:auto!important;height:auto!important;transform:none!important}
+/* 1.7.0: Scenes and Services tabs on a phone: two scene columns, one Services column; the room strip scrolls sideways */
+#view .scg{grid-template-columns:repeat(2,minmax(0,1fr))!important;grid-template-rows:none!important;grid-auto-rows:124px;flex:none}
+#view .svcg{grid-template-columns:minmax(0,1fr)!important;grid-template-rows:none!important;flex:none}
+#view .svcg .card{grid-column:auto!important}
+#view .vw>.bar{flex-wrap:wrap;height:auto}
 #top{left:12px;right:12px;top:calc(10px);width:auto;height:62px;padding:0 8px 0 14px;gap:8px;border-radius:18px}
 #top .eb{font-size:10px;letter-spacing:.16em}
 #top .hd{font-size:22px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -148,6 +153,7 @@ html,body{overflow:hidden;height:100%;overscroll-behavior:none}
 <script type="text/plain" id="phjs">
 /* ===== SSV phone behaviour ===== */
 (function(){
+  window.SSV_PHONE = true;   /* 1.7.0: I'm away / Long Term away stay on the 10″ panels */
   SET.nightIdleMinutes = 0; SET.homeIdleMinutes = 0;           /* a phone never falls into night/home by itself */
   const MAIN = [['home','Home','home'],['rooms','Rooms','rooms'],['lights','Lights','bulb'],['climate','Climate','climate'],['more','More','more']];
   const MAINK = MAIN.map(x => x[0]);
@@ -164,7 +170,7 @@ html,body{overflow:hidden;height:100%;overscroll-behavior:none}
     $('side').innerHTML = nav.map(([k, l, ic]) => `<button class="tab${k === cur ? ' sel' : ''}" data-tab="${k}">${svg(ic)}<span>${l}</span></button>`).join('');
   };
 
-  const TITLE = { rooms:'Rooms', lights:'Lights', climate:'Climate', more:'More', heating:'Heating', curtains:'Curtains', water:'Water', cameras:'Cameras', security:'Security', schedule:'Schedule' };
+  const TITLE = { rooms:'Rooms', lights:'Lights', climate:'Climate', more:'More', heating:'Heating', curtains:'Curtains', water:'Water', cameras:'Cameras', security:'Security', schedule:'Schedule', scenes:'Scenes', automations:'Automations', services:'Services' };
   window.renderTop = function(){
     const now = haNow(); const villa = PANEL.villa || HA.location || '';
     let eb = villa, hd = greet(), back = '';
@@ -209,7 +215,6 @@ html,body{overflow:hidden;height:100%;overscroll-behavior:none}
   window.viewMore = function(){
     const rows = tabs().filter(x => !MAINK.includes(x[0])).map(([k, l, ic]) =>
       `<button class="ph-row" data-tab="${k}"><span class="ic">${svg(ic)}</span><span class="col"><b>${esc(l)}</b><em>${esc(moreStatus(k))}</em></span>${svg('chev', 'width:18px;height:18px;color:var(--text3)')}</button>`);
-    if (avail(M.g.scenes).length) rows.push(`<button class="ph-row" data-act="scenes"><span class="ic">${svg('scene')}</span><span class="col"><b>Scenes</b><em>${avail(M.g.scenes).length} scenes</em></span>${svg('chev', 'width:18px;height:18px;color:var(--text3)')}</button>`);
     rows.push(`<button class="ph-row" data-act="alloff"><span class="ic">${svg('power')}</span><span class="col"><b>All lights off</b><em>${lightsOn()} on now</em></span></button>`);
     return `<div class="vw"><section class="card" style="gap:0;padding:4px 16px">${rows.join('<div class="hr"></div>')}</section></div>`;
   };
@@ -239,11 +244,10 @@ html,body{overflow:hidden;height:100%;overscroll-behavior:none}
     if (dragging && dragging.active) return;
     const el = $('view');
     if (!M) { el.innerHTML = `<div class="empty">${connected ? 'Loading house…' : 'Connecting…'}</div>`; return; }
-    const v = { home:viewHome, rooms:viewRooms, lights:viewLights, climate:viewClimate, curtains:viewCurtains, water:viewWater, cameras:viewCameras, security:viewSecurity, heating:viewHeating, schedule:viewSchedule, more:viewMore, room:viewRoom }[view] || viewHome;
+    const v = { home:viewHome, rooms:viewRooms, lights:viewLights, climate:viewClimate, curtains:viewCurtains, water:viewWater, cameras:viewCameras, security:viewSecurity, heating:viewHeating, schedule:viewSchedule, scenes:viewScenes, automations:viewAutomations, services:viewServices, more:viewMore, room:viewRoom }[view] || viewHome;
     const key = view + ':' + (UI.room || ''); const y = el.scrollTop;
     el.innerHTML = safe(v, UNAVAILABLE);
     el.scrollTop = el.dataset.k === key ? y : 0; el.dataset.k = key;
-    if (ovKind === 'scenes') safe(openScenes);
   };
 
   /* a room opens its own page (lights, climate, curtains, doors) instead of the Lights tab */

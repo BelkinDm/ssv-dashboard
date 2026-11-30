@@ -6,14 +6,16 @@ Everything on the panels is built from Home Assistant itself: floors → rooms �
 
 | Part | What it is |
 | --- | --- |
-| Wall panel 10″ (`panel.html`) | Home, Rooms with a page per room, Lights, Climate (air conditioning; floor heating as a status line), Heating (heated walls and floor heating), Curtains, Water, Cameras, Intercom, Security, Schedule, night screen, alerts |
+| Wall panel 10″ (`panel.html`) | Home, Rooms with a page per room, Lights, Climate (air conditioning; floor heating as a status line), Heating (heated walls and floor heating), Curtains, Water, Cameras, Intercom, Security — then, under a thin line, Schedule, Scenes, Automations — then Services; Night at the bottom. The menu scrolls when the tabs do not fit; every list that scrolls shows a thin line with a slider on its left. Floor buttons on Climate and Heating show how many devices are on, as on Lights |
 | Room panel 4″ (`room.html`) | Light, curtains, climate, WC and water of one room, night mode; the header shows the room's temperature and humidity, on the WC tab the WC's own (sensors labelled Temperature Humidity in the WC) |
 | Phone (`phone.html`) | Same logic with bottom tabs Home · Rooms · Lights · Climate · More; on a screen of 600 × 900 or more it switches to the Tablet dashboard |
-| User scenes | The owner and users create, change and delete their own scenes from devices labelled **Scene Device** — only with values the device supports; brightness, colour, AC mode, set point and fan speed; each device can start later and go back after N minutes; check boxes choose the panels and the 10″ Home page |
+| I'm away / Long Term away | House scenes of the 10″ panels (not on 4″, tablet or phone). **I'm away** turns off everything labelled **Away**. **Long Term away** turns off the same, then while it is on: every evening switches lights on now and then (default from sunset to 23:00, 2–4 times, 5–20 min, 10–30 %) — lights labelled **Long Term**, none labelled: the Cove lights; once a week runs the air conditioners in Dry mode (default Sunday 13:00 for 1 h) — climates labelled Long Term with a Dry mode, none labelled: every AC. Tapping it again ends it. On the Scenes tab → Manage the owners change the settings, take a scene off Home, delete it or add it back |
+| User scenes | Made on the **Scenes** tab (no longer from Home). The owner and users create, change and delete their own scenes from devices labelled **Scene Device** — only with values the device supports; brightness, colour, AC mode, set point and fan speed; each device can start later and go back after N minutes; check boxes choose the panels and the 10″ Home page |
 | Schedules | Schedule tab (10″, tablet, phone): device, days and On / Off times. All choices open in panel-style windows, never the white Android lists: **Device** — rooms on the left, devices with a coloured icon on the right (light — amber bulb, boiler — red drop, pump — green, AC — blue snowflake, floor / wall heating — red, curtains — violet, watering — teal); **Action** — On / Off, Open / Close, Heat or Cool / Off (climate rows with Heat / Cool also have a set point); **Time** — 24 h, two fields hours : minutes and a number pad that only lets you type 00–23 and 00–59; Sunrise / Sunset with a shift. Windows open and close softly |
 | Floor-heating thermostat | **Make thermostat** on the SSV page: Generic Thermostat on the relay + room sensor, named `UFH <Room>` (panels, scenes and schedules show just UFH; older `<Room> floor heating` names are changed once in 1.6.5 unless typed by hand), set point 16–35 °C, step 1 °C, 5 min between valve switchings. It heats up to the set point, then waits (Standby) until the room is 2 °C under it (cold tolerance 2, hot tolerance 0); switched on or set higher while the room is under the set point, it opens the valve at once. Panels show three states: Heating (valve open), Standby, Off. Thermostats SSV made earlier get the step and hysteresis (1.6.1) and the 16–35 °C range and hysteresis 2 / 0 (1.6.4) once at the first start of that version |
 | Run timers | Run buttons (e.g. 1h / 2h / 3h) for heated walls, hot water and recirculation (floor heating: On / Off, set point and schedules, no Run) — chosen on the SSV Dashboard page; the integration turns the device off when the timer ends |
-| `sensor.ssv_time` | Panel clocks follow Home Assistant time, not the tablet's clock |
+| Panel clocks | Follow Home Assistant's time and time zone, not the tablet's clock (no `sensor.ssv_time` since 1.7.0 — it wrote to the database every minute; its entry is removed at start) |
+| Services tab | Test page: client ID, subscription and what can be added to the smart home; no actions yet |
 | Panels | Each screen is a panel with a name, screen type (10″, 4″, Tablet, Phone; 5.5″ Main / Room coming), purpose (residential, hotel room, office, gym, common area), rooms, attached rooms (WC, Shower…) and tabs; each gets its own dashboard and labels `Panel <Name>`, `Panel <Name> <Room>` |
 | SSV Dashboard page | Admin page in the sidebar: panels, start page, scene places and order per panel, tablet start files, run times, and a check of the integrations each tab needs with install through HACS |
 | Screen care | Panels dim the screen backlight to 20 % after the same idle time as the return to Home, through Fully Kiosk (first touch only wakes); a panel never stays on “404: Not Found” or “Bad Gateway” while Home Assistant starts |
@@ -87,8 +89,10 @@ Since 1.5 nothing SSV makes carries the old INEX name: at start SSV replaces tim
    - **Run timers** — отметить тёплые стены, бойлер, рециркуляцию (у тёплых полов таймеров нет: Вкл / Выкл, уставка, расписания), задать кнопки в минутах, Save;
    - **Labels** внизу страницы — все метки SSV, включая метки панелей, и где они уже стоят. Метки окрашены по группам: свет — жёлтые, климат — оранжевые, шторы — фиолетовые, сцены — зелёные, вода — синие, безопасность — красные, панели — бирюзовые, комнаты — серые; цвет, заданный вручную, не меняется;
    - **Tablet file** у панели — стартовый файл для планшета: положить в папку Download и указать в Fully Kiosk как Start URL (`file:///sdcard/Download/ssv-start-<id>.html`). Планшет ждёт HA и не зависает на «Bad Gateway» / «404».
-4. Пользовательские сцены делают сами жильцы на панели: яркость, цвет, режим и уставка кондиционера, скорость вентилятора; у каждого устройства своя задержка включения и возврат через N минут; галочками — на каких панелях и на главной 10″.
-5. Повесить метки на зоны, устройства и сущности — сами метки создаёт интеграция.
+4. **I'm away** выключает всё с меткой Away. **Long Term away** — то же, плюс вечером случайно ненадолго включает свет с меткой Long Term (нет меток — Cove-подсветку) на 10–30 % и раз в неделю включает кондиционеры на осушение; повторное нажатие выключает. Обе сцены только на 10″, владелец меняет настройки, удаляет или убирает с главной во вкладке Scenes → Manage.
+5. Режим тёплого пола: метка On Off Only — только ⏻, метка Thermostat — ⏻ и уставка, без меток — по устройству.
+6. Пользовательские сцены делают сами жильцы на панели (вкладка Scenes): яркость, цвет, режим и уставка кондиционера, скорость вентилятора; у каждого устройства своя задержка включения и возврат через N минут; галочками — на каких панелях и на главной 10″.
+7. Повесить метки на зоны, устройства и сущности — сами метки создаёт интеграция.
 
 Обновление: новый Release на GitHub → HACS → Обновить → перезапуск. Панели перезагрузятся сами в течение 10 минут; о новой версии SSV сообщает уведомлением в HA. Если после обновления или перезапуска панель осталась на «404: Not Found», «Bad Gateway» или пустом экране, загрузчик это заметит (проверка каждые 15 с), покажет «Reconnecting…» и сам откроет панель, как только SSV ответит.
 
@@ -101,9 +105,9 @@ Colours by group, so the list reads at a glance (a colour you set by hand is kep
 | Colour | Labels |
 | --- | --- |
 | Yellow | Light, On Off Only |
-| Orange | Climate, AC, UFH, Heated Wall, Temperature Humidity |
+| Orange | Climate, AC, UFH, Thermostat, Heated Wall, Temperature Humidity |
 | Purple | Curtain, Net, Blackout, Roller, Shutter, Left, Right, Both Sides |
-| Green | Scene, Scene Device, User Scene |
+| Green | Scene, Scene Device, User Scene, Away, Long Term |
 | Blue | Water, Hot Water, Recirculation, Valve, Water Meter |
 | Indigo | Schedule |
 | Red | CCTV, Alarm, Critical, Doorbell |
@@ -114,10 +118,11 @@ Colours by group, so the list reads at a glance (a colour you set by hand is kep
 | Label | Id | What for |
 | --- | --- | --- |
 | Light | `light` | Lights shown on the panels (also a switch that drives a light) |
-| On Off Only | `on_off_only` | Dimmable light shown as a plain On / Off switch |
+| On Off Only | `on_off_only` | Dimmable light shown as a plain On / Off switch; on floor heating (UFH) — only ⏻, no set point |
 | Climate | `climate` | Climate tab: room thermostats |
 | AC | `ac` | Air conditioners (with fan speed buttons on room panels) |
 | UFH | `ufh` | Floor heating: a climate, or a relay / valve (switch) — On / Off and its schedules (no Run buttons); with a room sensor the SSV page makes a thermostat of it |
+| Thermostat | `thermostat` | Floor heating (UFH) shown as a thermostat: ⏻, set point, Heating / Standby (the default for a climate; wins over On Off Only) |
 | Heated Wall | `heated_wall` | Heated walls; can get Run buttons |
 | Temperature Humidity | `t_h` | Temperature / humidity sensors for the room header |
 | Curtain | `curtain` | Curtains |
@@ -131,6 +136,8 @@ Colours by group, so the list reads at a glance (a colour you set by hand is kep
 | Scene | `scene` | Ready scenes (script.* shown as a scene) |
 | Scene Device | `scene_device` | Devices people may use in their own user scenes |
 | User Scene | `user_scene` | Put by SSV on user scenes (made on the panels) |
+| Away | `away` | Turned off by I'm away and Long Term away (10″ panels) |
+| Long Term | `long_term` | Used by Long Term away: lights switched on now and then in the evening, AC drying once a week |
 | Home | `home` | Light or tile picked for the Home page; on a scene — one of the scene buttons on Home of the 10″ panels (set by the Home check box in the scene editor) |
 | Water | `water` | Water tab (together with a function label) |
 | Hot Water | `hot_water` | Water function: hot water / boiler; can get Run buttons |

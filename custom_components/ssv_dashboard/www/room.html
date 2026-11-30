@@ -256,10 +256,13 @@ const HC = { ready: false, states: {}, entities: {}, devices: {}, areas: {} };
 let ws = null, wsOk = false, msgId = 0, backoff = 1000, FC_ID = 0, lastMsg = Date.now(), downSince = Date.now(), reloading = false, regT = 0; const BOOT = Date.now();
 const waiters = {};
 const HA = () => HC;
-/* SSV 2026-10-27: clock comes from Home Assistant (sensor.ssv_time: server time + HA time zone), not from the tablet's own clock */
-var HA_OFF = 0, HA_TZ = 0, HA_TZOK = false, HA_LIVE = false;
-function haTimeSync(iso, live){ const ms = Date.parse(iso); if (isNaN(ms)) return; if (live) { HA_OFF = ms - Date.now(); HA_LIVE = true; } const z = /([+-])(\d\d):?(\d\d)$/.exec(iso); if (z) { HA_TZ = (z[1] === '-' ? -1 : 1) * (+z[2] * 60 + +z[3]); HA_TZOK = true; } }
-function haAt(t){ if (!HA_TZOK) { const s = (HC && HC.states) ? (HC.states['sensor.ssv_time']) : null; if (s && s.state) haTimeSync(s.state, false); } return HA_TZOK ? new Date(t + (HA_TZ + new Date(t).getTimezoneOffset()) * 60000) : new Date(t); }
+/* SSV 1.7.0: clock follows Home Assistant without sensor.ssv_time — server time from the events (time_fired),
+   HA's time zone from get_config; the tablet's own clock and zone are not used */
+var HA_OFF = 0, HA_TZN = '', HA_FMT = null;
+function haZone(z){ if (!z || z === HA_TZN) return; try { HA_FMT = new Intl.DateTimeFormat('en-US', { timeZone: z, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric' }); HA_TZN = z; } catch (e) { HA_FMT = null; } }
+function haTzOff(t){ if (!HA_FMT) return null; try { const p = {}; HA_FMT.formatToParts(new Date(t)).forEach(x => p[x.type] = x.value);
+  return Math.round((Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour % 24, +p.minute, +p.second) - Math.floor(t / 1000) * 1000) / 60000); } catch (e) { return null; } }
+function haAt(t){ const z = haTzOff(t); return z == null ? new Date(t) : new Date(t + (z + new Date(t).getTimezoneOffset()) * 60000); }
 function haNow(){ return haAt(Date.now() + HA_OFF); }
 function safe(fn, fallback = ''){ try { return fn(); } catch (e) { console.error('[room]', e); return fallback; } }
 function wsSend(msg){ if (!wsOk || !ws) return Promise.reject(new Error('offline')); const id = ++msgId; msg.id = id; ws.send(JSON.stringify(msg));
@@ -301,6 +304,7 @@ async function connect(){
     else if (m.type === 'auth_invalid') s.close();
     else if (m.type === 'auth_ok') { wsOk = true; backoff = 1000;
       try { if (!CFG) { const pid = (Q.get('panel') || '').replace(/^panel_/, '') || ROOM; try { applyCfg(await wsSend({ type: 'ssv_dashboard/panel/get', panel: pid })); } catch (e) {} }
+        try { const c = await wsSend({ type: 'get_config' }); haZone(c && c.time_zone); } catch (e) {}
         const states = await wsSend({ type: 'get_states' }); const S0 = {}; states.forEach(x => S0[x.entity_id] = x); HC.states = S0;
         await wsSend({ type: 'subscribe_events', event_type: 'state_changed' });
         ['entity_registry_updated', 'device_registry_updated', 'area_registry_updated', 'label_registry_updated'].forEach(t => wsSend({ type: 'subscribe_events', event_type: t }).catch(() => {}));
@@ -313,8 +317,8 @@ async function connect(){
     else if (m.type === 'event' && m.event) {
       if (m.id === FC_ID && m.event.forecast) { FC = m.event.forecast; schedule(); return; }
       const et = m.event.event_type;
-      if (!HA_LIVE && m.event.time_fired) { const f = Date.parse(m.event.time_fired); if (!isNaN(f)) HA_OFF = f - Date.now(); }
-      if (et === 'state_changed') { const d = m.event.data; if (d.new_state) HC.states[d.entity_id] = d.new_state; else delete HC.states[d.entity_id]; if (/^sensor\.ssv_time$/.test(d.entity_id) && d.new_state) haTimeSync(d.new_state.state, true); if (/^switch\.schedule_/.test(d.entity_id) && (!d.new_state || !d.old_state)) setTimeout(() => loadSched(true), 1000); schedule(); }
+      if (m.event.time_fired) { const f = Date.parse(m.event.time_fired); if (!isNaN(f)) HA_OFF = f - Date.now(); }
+      if (et === 'state_changed') { const d = m.event.data; if (d.new_state) HC.states[d.entity_id] = d.new_state; else delete HC.states[d.entity_id]; if (/^switch\.schedule_/.test(d.entity_id) && (!d.new_state || !d.old_state)) setTimeout(() => loadSched(true), 1000); schedule(); }
       else if (/_registry_updated$/.test(et || '')) { clearTimeout(regT); regT = setTimeout(() => loadRegistry().catch(() => {}), 1500); }
     }
   };
@@ -427,7 +431,7 @@ function model(){
     roomTH: temp(inRoom), wcTH: temp(inWC),
     att: Object.fromEntries(ZONES().map(z => { const inZ = (id) => attKey(id) === z.key;
       return [z.key, { z, lights: lights.filter(inZ), ufh: climates.filter(id => isUfh(id) && inZ(id))[0] || relays.filter(inZ)[0] || null, walls: ids.filter(id => dmn(id) === 'climate' && has(id, 'heated_wall') && inZ(id)), th: temp(inZ) }]; })),
-    scenes: ids.filter(id => ['scene', 'script'].includes(dmn(id)) && has(id, 'scene')),
+    scenes: ids.filter(id => ['scene', 'script'].includes(dmn(id)) && has(id, 'scene') && st(id).state !== 'unavailable'),   /* 1.7.0: a deleted scene is not shown */
     hot: ids.filter(id => has(id, 'water') && has(id, 'hot_water')),
     rec: ids.filter(id => has(id, 'water') && has(id, 'recirculation')),
   };
@@ -487,6 +491,8 @@ if (btns.length) out.push(`<div class="row eq${btns.length >= 4 ? ' n4' : ''}">$
 return out.join('');
 }
 const isRelay = (id) => !!id && ['switch', 'input_boolean'].includes(dmn(id));
+/* 1.7.0: floor heating mode by labels — On Off Only: only ⏻; Thermostat: ⏻ + set point; no label: by the device */
+const ufhPlain = (id) => isRelay(id) || (has(id, 'on_off_only') && !has(id, 'thermostat'));
 /* one card header on every page (as on Home): icon, name, and one status line (state · countdown · temperature) */
 const cardHead = (icon, tone, title, status, right) => `<div class="row">${svg(icon, 'width:22px;height:22px;flex:none;color:' + (tone ? 'var(--' + tone + ')' : 'var(--text2)'))}<div style="min-width:0"><div class="nm">${esc(title)}</div><div class="lab${tone ? ' ' + tone : ''}" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${status}</div></div><div class="sp"></div>${right || ''}</div>`;
 const relayBtn = (id, off) => `<button class="btn sq${off ? '' : ' sel'}" data-relay="${id}" data-on="${off ? '1' : ''}" aria-label="Power">${svg('power')}</button>`;
@@ -494,7 +500,8 @@ function ufhLine(id, title){
   if (isRelay(id)) { const off = !isOn(id);
     return `<div class="card${off ? '' : ' heat'}"><div class="row">${svg('waves', 'width:22px;height:22px;flex:none;color:' + (off ? 'var(--text2)' : 'var(--heat)'))}<div style="min-width:0"><div class="nm">${esc(title)}</div><div class="lab${off ? '' : ' heat'}">${ufhStatus(id, !off)}${schNote(id)}</div></div><div class="sp"></div>${relayBtn(id, off)}</div></div>`; }
   const s = st(id); const off = s.state === 'off';   /* 1.6.1: no room temperature here — the header shows it */
-  return `<div class="card${off ? '' : ' heat'}"><div class="row">${svg('waves', 'width:22px;height:22px;flex:none;color:' + (off ? 'var(--text2)' : 'var(--heat)'))}<div style="min-width:0"><div class="nm">${esc(title)}</div><div class="lab${off ? '' : ' heat'}" style="white-space:nowrap">${ufhStatus(id, !off)}${schNote(id)}</div></div><div class="sp"></div><button class="btn sq${off ? '' : ' sel'}" data-mode="${id}" data-m="${off ? 'heat' : 'off'}" aria-label="Power">${svg('power')}</button><div class="stp3">${stepper(id, off)}</div></div></div>`;   /* 1.6.5: power first, so − value + sit on the same columns as the AC card above */
+  const plain = ufhPlain(id);
+  return `<div class="card${off ? '' : ' heat'}"><div class="row">${svg('waves', 'width:22px;height:22px;flex:none;color:' + (off ? 'var(--text2)' : 'var(--heat)'))}<div style="min-width:0"><div class="nm">${esc(title)}</div><div class="lab${off ? '' : ' heat'}" style="white-space:nowrap">${ufhStatus(id, !off)}${schNote(id)}</div></div><div class="sp"></div><button class="btn sq${off ? '' : ' sel'}" data-mode="${id}" data-m="${off ? 'heat' : 'off'}" aria-label="Power">${svg('power')}</button>${plain ? '' : `<div class="stp3">${stepper(id, off)}</div>`}</div></div>`;   /* 1.6.5: power first, so − value + sit on the same columns as the AC card above */
 }
 function ufhRunRow(id){
   const r = runsOf(id, []); const tid = 'timer.ssv_ufh_' + id.split('.')[1]; if (!r.length || !st(tid)) return '';
@@ -503,12 +510,12 @@ function ufhRunRow(id){
 }
 /* status under the name: Off / On / Run 1:59:59 — the countdown lives here, so no button moves or changes size */
 /* 1.6.7: Heating (warming) / Standby (set point reached, waiting) — floor heating and the heated wall alike */
-const heatPhase = (id) => isRelay(id) ? 'On' : attr(id, 'hvac_action') === 'heating' ? 'Heating' : attr(id, 'hvac_action') == null ? 'On' : '<span style="color:var(--amber)">Standby</span>';
+const heatPhase = (id) => ufhPlain(id) ? 'On' : attr(id, 'hvac_action') === 'heating' ? 'Heating' : attr(id, 'hvac_action') == null ? 'On' : '<span style="color:var(--amber)">Standby</span>';
 function ufhStatus(id, on){
   const tid = 'timer.ssv_ufh_' + id.split('.')[1]; const ts = tState(tid);
   if (on && ts.on) return `Run · <span class="cd" data-left="${tid}">${leftText(ts)}</span>`;
   if (!on) return 'Off';
-  return isRelay(id) ? 'On' : attr(id, 'hvac_action') === 'heating' ? 'Heating' : '<span style="color:var(--amber)">Standby</span>';   /* 1.6.4: valve open / waiting */
+  return ufhPlain(id) ? 'On' : attr(id, 'hvac_action') === 'heating' ? 'Heating' : '<span style="color:var(--amber)">Standby</span>';   /* 1.6.4: valve open / waiting */
 }
 /* WC / attached room: floor heating is the same card as the heated wall, same height — header with name, room
    temperature and status on the right; one row: set point (thermostat only), Manual (on) and Off. No Run buttons here. */
@@ -518,7 +525,7 @@ function ufhCard(id, title, th, zone){
   /* the room it heats, as on the Heated wall card: Off · Master Bathroom (1.6.1: no temperature — the header shows the WC's own) */
   const rr = roomOf(id); const where = rr && rr !== ROOM ? pretty(rr) : (zone || '');
   return `<div class="card${off ? '' : ' heat'}">${cardHead('waves', off ? '' : 'heat', title, (off ? 'Off' : heatPhase(id) + (timed ? ` · Run <span class="cd" data-left="${tid}">${leftText(ts)}</span>` : '')) + schNote(id) + (where ? ' · ' + esc(where) : ''), `<button class="btn sq${off ? '' : ' sel'}" data-ufh="${off ? 'man' : 'off'}" data-id="${id}" aria-label="Power">${svg('power')}</button>`)}
-    ${relay ? '' : `<div class="row g3e"><button class="btn${off ? ' dim' : ''}" data-tmp="${id}" data-d="-0.5" aria-label="Lower">${svg('minus')}</button><div class="spbox${off ? ' off' : ''}">${attr(id, 'temperature') != null ? fmtT(attr(id, 'temperature')) + '°' : '--'}</div><button class="btn${off ? ' dim' : ''}" data-tmp="${id}" data-d="0.5" aria-label="Higher">${svg('plus')}</button></div>`}${ufhSeg(id)}</div>`;
+    ${ufhPlain(id) ? '' : `<div class="row g3e"><button class="btn${off ? ' dim' : ''}" data-tmp="${id}" data-d="-0.5" aria-label="Lower">${svg('minus')}</button><div class="spbox${off ? ' off' : ''}">${attr(id, 'temperature') != null ? fmtT(attr(id, 'temperature')) + '°' : '--'}</div><button class="btn${off ? ' dim' : ''}" data-tmp="${id}" data-d="0.5" aria-label="Higher">${svg('plus')}</button></div>`}${ufhSeg(id)}</div>`;
 }
 /* 1.6.6: Schedule | Manual only when the floor heating has a schedule; otherwise the card has two rows */
 function ufhSeg(id){ loadSched(); const L = schFor(id); if (!L.length) return '';

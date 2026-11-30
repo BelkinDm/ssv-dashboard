@@ -43,7 +43,8 @@ STORE_KEY = f"{DOMAIN}.panels"
 STORE_VERSION = 1
 TYPES = ("wall", "room", "tablet", "phone")
 PURPOSES = ("residential", "hotel_room", "office", "gym", "common", "custom")
-TABS = ("rooms", "lights", "climate", "heating", "curtains", "water", "cameras", "intercom", "security", "schedule")
+TABS = ("rooms", "lights", "climate", "heating", "curtains", "water", "cameras", "intercom", "security", "schedule",
+        "scenes", "automations", "services")
 ID_RE = re.compile(r"^[a-z0-9][a-z0-9_]{0,40}$")
 
 PANEL_SCHEMA = vol.Schema({
