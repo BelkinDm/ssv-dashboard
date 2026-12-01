@@ -133,7 +133,7 @@ button{font:inherit;color:inherit;cursor:pointer;margin:0}
 .cvs .lvl{transition:none}.cvs .kn{right:31px}
 .cvs .lb{position:absolute;left:0;right:0;top:14px;text-align:center;font:500 11px var(--mono);letter-spacing:.12em;color:var(--text2)}
 .cvs .v{position:absolute;left:0;right:0;bottom:14px;text-align:center;font-size:26px;font-weight:300}
-.csw{width:52px;height:52px;border-radius:15px;border:2px solid transparent;padding:0}
+.csw{width:100%;aspect-ratio:1;border-radius:16px;border:2px solid transparent;padding:0}
 .csw.sel{border-color:#F3F6F8}
 .ccy{height:56px!important;min-height:56px;flex:none;width:100%;justify-content:center;gap:10px}
 .ccy .rb{width:22px;height:22px;border-radius:11px;flex:none;background:conic-gradient(hsl(0,100%,60%),hsl(60,100%,60%),hsl(120,100%,60%),hsl(180,100%,60%),hsl(240,100%,60%),hsl(300,100%,60%),hsl(360,100%,60%))}
@@ -1117,18 +1117,18 @@ function cwVals(){ const id = CW.id; const on = isOn(id);
 function rgbPaint(){
   if (!CW) return; const id = CW.id, V = cwVals(), hs = V.on ? V.hs : null; const col = hsCss(hs), h = hs ? Math.round(hs[0]) : 40;
   const sq = V.on ? `background:${col};color:hsl(${h},60%,10%);border-color:${col}` : '';
-  const ang = ((hs ? hs[0] : 0) - 90) * Math.PI / 180, r = 118 * (hs ? hs[1] / 100 : 0);
+  const ang = ((hs ? hs[0] : 0) - 90) * Math.PI / 180, r = 103 * (hs ? hs[1] / 100 : 0);
   const vs = (k, lb, v, fill) => `<div class="cvs" data-cvs="${k}"><div class="lvl" style="height:${v}%;background:${fill}"></div><i class="kn" style="bottom:${v}%;margin-bottom:-3px;position:absolute;width:28px;height:6px;border-radius:3px;background:${v ? '#E6EDF3' : '#3A4856'}"></i><div class="lb">${lb}</div><div class="v">${v}%</div></div>`;
   const room = (M.byId[areaOf(id)] || {}).name || '';
-  openOv(`<div class="dlg wide" style="gap:18px;height:auto;min-height:0">
+  openOv(`<div class="dlg" style="gap:22px;width:auto;max-width:none">
     <div class="row" style="gap:12px"><div class="d" style="width:52px;height:52px;border-radius:16px;display:flex;align-items:center;justify-content:center;background:${V.on ? col : '#16212C'};color:${V.on ? `hsl(${h},60%,10%)` : 'var(--text2)'}">${svg(lightIcon(id, NM(id)))}</div>
       <div class="col" style="flex:1;min-width:0"><div class="n" style="font-size:28px">${esc(NM(id))}</div><div class="s">${V.k.toUpperCase()}${room ? ' · ' + esc(room) : ''}${V.cyc ? ' · Cycle' : ''}</div></div>
       <button class="btn sq" data-cwpow="1" aria-label="Power" style="${sq}">${svg('power')}</button><button class="btn sq" data-act="close" aria-label="Close">${svg('x')}</button></div>
     <div class="row" style="gap:16px;align-items:center">
       <div class="cwh" data-cwh="1" role="img" aria-label="Colour"><i style="left:${118 + Math.cos(ang) * r}px;top:${118 + Math.sin(ang) * r}px;background:${col}"></i></div>
       ${vs('b', 'BRIGHT', V.b, `hsl(${h},45%,14%)`)}${V.k === 'rgbw' ? vs('w', 'WHITE', V.w, '#2A3036') : ''}
-      <div class="col" style="flex:1;min-width:0;gap:12px">
-        <div style="display:grid;grid-template-columns:repeat(4,52px);gap:10px">${CNAMES.map(([hh, n]) => `<button class="csw${V.on && !V.cyc && hs && hueName(hs) === n ? ' sel' : ''}" data-cwhue="${hh}" aria-label="${n}" title="${n}" style="background:${hsCss([hh, 100])}"></button>`).join('')}</div>
+      <div class="col" style="width:300px;flex:none;height:236px;justify-content:space-between">
+        <div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px">${CNAMES.map(([hh, n]) => `<button class="csw${V.on && !V.cyc && hs && hueName(hs) === n ? ' sel' : ''}" data-cwhue="${hh}" aria-label="${n}" title="${n}" style="background:${hsCss([hh, 100])}"></button>`).join('')}</div>
         <button class="btn ccy${V.cyc ? ' on' : ''}" data-cwcyc="1"><span class="rb"></span>${V.cyc ? 'CYCLING · STOP' : 'COLOR CYCLE'}</button></div></div></div>`, 'rgb');
 }
 function cwSend(data, now){ const id = CW.id; clearTimeout(cwT);
