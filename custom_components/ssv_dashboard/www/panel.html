@@ -947,7 +947,7 @@ function viewHome(){
   const pins = safe(pinnedScenes, []); const all = avail(M.g.scenes);
   const aw = safe(awayOnHome, []);   /* 1.7.0: at most 6 buttons in the row: house scenes, then the pinned scenes, then All off */
   const btns = aw.map(awayBtn).concat(pins.slice(0, Math.max(0, 5 - aw.length)).map(id => `<button class="sc${sceneActive(id) ? ' on' : ''}" data-scene="${id}">${svg(sceneIcon(id))}<span>${esc(NM(id))}</span></button>`));
-  btns.push(`<button class="sc" data-act="alloff">${svg('power')}<span>All off</span></button>`);
+  btns.push(`<button class="sc" data-act="alloff">${svg('power')}<span>All lights off</span></button>`);   /* 1.9.2: only the lights — "turn everything off" is I'm away */
   /* 1.7.0: scenes are made and changed on the Scenes tab, not from Home */
   return `<div class="vw">
     <div style="display:grid;grid-template-columns:repeat(${btns.length},minmax(0,1fr));gap:12px">${btns.join('')}</div>
