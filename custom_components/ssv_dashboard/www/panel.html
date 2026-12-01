@@ -1170,6 +1170,16 @@ function applyPreset(id, k){
 
 /* 1.6.5: floor buttons on Climate and Heating, as on Rooms: only the rooms of the chosen floor */
 /* 1.7.0: number of devices on per floor, the same badge as on Lights (Climate: AC + floor heating; Heating: walls + floor heating) */
+/* 1.7.3: All off on Climate and Heating, as on Lights — everything shown for the chosen floor */
+const OFFS = {};
+function offBtn(k, ids){ OFFS[k] = ids; const any = ids.some(climOn);
+  return `<button class="btn lit f" data-act="${k}off" ${any ? '' : 'disabled'}>${svg('power')}All off</button>`; }
+function climAllOff(ids){ const on = (ids || []).filter(climOn); if (!on.length) return;
+  const cl = on.filter(id => dmn(id) === 'climate'), rest = on.filter(id => dmn(id) !== 'climate');
+  on.forEach(id => optimistic(id, 'off'));
+  if (cl.length) call('climate', 'set_hvac_mode', { hvac_mode: 'off' }, { entity_id: cl });
+  if (rest.length) call('homeassistant', 'turn_off', {}, { entity_id: rest });
+  toast(`${on.length} turned off`); }
 const climOn = (id) => real(id) && (isRelay(id) ? S[id].state === 'on' : S[id].state !== 'off');
 function floorPick(key, rooms, count){
   const fOf = (r) => r.floor || '_none';
@@ -1186,7 +1196,8 @@ function viewClimate(){
   const all = zonesBy(CL.climate).map(({ r, ids }) => Object.assign({}, r, { ac: ids.filter(isAc), heat: ids.filter(id => !isAc(id)) }));
   const F = floorPick('climate', all, (r) => r.ac.concat(r.heat).filter(climOn).length); const rooms = all.filter(F.inFloor);
   const { items, pager } = paged('climate_' + F.cur, rooms, 4);
-  return `<div class="vw" style="gap:${pager || F.btns ? '16px' : '0'}">${pager || F.btns ? `<div class="bar">${F.btns}<div class="sp"></div>${pager}</div>` : ''}
+  const offIds = rooms.flatMap(r => r.ac.concat(r.heat));
+  return `<div class="vw" style="gap:16px"><div class="bar">${F.btns}<div class="sp"></div>${pager}${offBtn('climate', offIds)}</div>
     <div class="grid" style="grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:repeat(2,minmax(0,1fr))">${items.length ? items.map(climateCard).join('') : '<div class="empty" style="grid-column:1/-1">No climate devices</div>'}</div></div>`;
 }
 function climateCard(r){
@@ -1583,6 +1594,8 @@ stage.addEventListener('click', (e) => {
   if (d.unlock) { optimistic(d.unlock, 'unlocked'); call('lock', 'unlock', {}, { entity_id:d.unlock }); closeOv(); return; }
   switch (d.act) {
     case 'alloff': setLights(allLights(), false); toast('All lights off'); break;
+    case 'climateoff': climAllOff(OFFS.climate); break;
+    case 'heatingoff': climAllOff(OFFS.heating); break;
     case 'roomoff': { const r = M.byId[UI.lightRoom]; if (r) setLights(r.lights, false); break; }
     case 'covall': coversAll(d.s, UI.coverRoom); break;
     case 'night': enterNight(); break;
@@ -1745,7 +1758,8 @@ function viewHeating(){
         <div class="row" style="flex:none;gap:10px">${stepper(z.id, w.off)}</div></div>
       <div style="height:40px;flex:none;display:flex">${schedChip([z.id])}</div><div class="row" style="gap:10px;flex:none">${runsOf(z.id, [180]).map((m, i) => `<button class="btn${w.timed && w.dur === durStr(m).replace(/^0/, '') ? ' sel' : ' ghost'}" data-wrun="${z.id}" data-min="${m}" style="gap:8px;flex:1 1 0;min-width:0">${i ? '' : WI.run}${i ? '' : 'Run '}<span style="text-transform:none">${fmtMin(m)}</span></button>`).join('')}${runsOf(z.id, [180]).length > 1 ? b(!w.off && !w.timed, 'data-wman', WI.hand, '') + b(w.off, 'data-woff', WI.off, '') : b(!w.off && !w.timed, 'data-wman', WI.hand, 'Manual on') + b(w.off, 'data-woff', WI.off, 'Off')}</div></div>`;
   }).join('');
-  return `<div class="vw" style="gap:${pager || F.btns ? '16px' : '0'}">${pager || F.btns ? `<div class="bar">${F.btns}<div class="sp"></div>${pager}</div>` : ''}
+  const offIds = zones.map(z => z.id);
+  return `<div class="vw" style="gap:16px"><div class="bar">${F.btns}<div class="sp"></div>${pager}${offBtn('heating', offIds)}</div>
     <div class="grid" style="grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:repeat(2,minmax(0,1fr));grid-auto-flow:column">${cards || '<div class="empty" style="grid-row:1/-1;grid-column:1/-1">No heating zones</div>'}</div></div>`;
 }
 
