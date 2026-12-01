@@ -2232,18 +2232,9 @@ function whereShown(id){ const lb = (REG.ents[id] || {}).lb || []; const names =
 function viewScenes(){
   /* 1.7.1: in Manage every user scene of the house is listed — also those shown only on other panels — with where it is shown */
   const all = avail(M.g.scenes).concat(SX.manage ? avail(M.g.elsewhere) : []).sort(sceneCmp); const pins = pinnedScenes();
-  const inR = (rid) => all.filter(id => sceneRooms(id).has(rid));
-  const rs = M.rooms.filter(r => inR(r.id).length);
-  if (UI.sceneRoom && !rs.find(r => r.id === UI.sceneRoom)) UI.sceneRoom = null;
-  const list = UI.sceneRoom ? inR(UI.sceneRoom) : all;
-  /* 1.8.0: house scenes (I'm away, Long Term away) have their own button Whole home and count in the total */
+  /* 1.9.1: no room filter — every card already says which rooms it is for */
   const awAll = awayModes(SX.manage), awN = awAll.filter(x => AWAY && AWAY[x.slice(5)].exists).length;
-  if (UI.sceneRoom === '_home' && !awAll.length) UI.sceneRoom = null;
-  const home = UI.sceneRoom === '_home';
-  const aw = UI.sceneRoom && !home ? [] : awAll;
-  const { items, pager } = paged('scenes_' + (UI.sceneRoom || 'all'), home ? aw : aw.concat(list), 12);
-  const chip = (k, name, n, ic) => { const sel = (UI.sceneRoom || '') === k; return `<button class="btn${sel ? ' sel' : ''}" data-sroom="${k}" style="flex:none;min-width:max-content">${ic ? svg(ic, 'width:20px;height:20px') : ''}${esc(name)}<span class="scn">${n}</span></button>`; };
-  const strip = rs.length || awAll.length ? `<div class="s" style="font-size:11px;color:var(--text3);margin:-4px 0 -6px">Show scenes for</div><div class="scrx">${chip('', 'All', all.length + awN)}${awAll.length ? chip('_home', 'Whole home', awN, 'home') : ''}${rs.map(r => chip(r.id, r.name, inR(r.id).length)).join('')}</div>` : '';
+  const { items, pager } = paged('scenes_all', awAll.concat(all), 12);
   const tiles = items.map(id => { if (/^away:/.test(id)) return awayTile(id.slice(5)); const mine = isUserScene(id);
       const tap = SX.manage ? (mine ? `data-sxedit="${id}"` : '') : `data-scene="${id}"`;
       const on = sceneActive(id) && !SX.manage;
@@ -2255,8 +2246,7 @@ function viewScenes(){
     <div class="bar"><div class="s" style="font-size:13px">${total} scene${total === 1 ? '' : 's'} · ${mineN} yours${SX.manage ? ' · your scenes can be changed or deleted' : ''}</div><div class="sp"></div>${pager}
       <button class="btn f${SX.manage ? ' sel' : ''}" data-sxmanage="1">${svg('edit')}${SX.manage ? 'Done' : 'Manage'}</button>
       <button class="btn f sel" data-sxnew="1">${svg('plus')}New scene</button></div>
-    ${strip}
-    <div class="grid scg" style="grid-template-columns:repeat(4,minmax(0,1fr));grid-template-rows:repeat(3,minmax(0,1fr))">${tiles || `<div class="empty" style="grid-column:1/-1;grid-row:1/-1">${total ? 'No scenes in this room' : 'No scenes yet · tap New scene'}</div>`}</div></div>`;
+    <div class="grid scg" style="grid-template-columns:repeat(4,minmax(0,1fr));grid-template-rows:repeat(3,minmax(0,1fr))">${tiles || `<div class="empty" style="grid-column:1/-1;grid-row:1/-1">No scenes yet · tap New scene</div>`}</div></div>`;
 }
 /* ---- 1.7.0: I'm away / Long Term away — house scenes of the 10″ panels (labels Away and Long Term) ---- */
 let AWAY = null, awayT = 0, AE = null;
