@@ -634,3 +634,33 @@ async def test_away_scenes(hass, hass_ws_client):
     assert not (await ws.receive_json())["success"]
     await ws.send_json({"id": 9, "type": f"{DOMAIN}/away/restore", "mode": "im_away"})
     assert (await ws.receive_json())["result"]["im_away"]["exists"] is True
+
+
+async def test_color_cycle(hass, hass_ws_client):
+    """1.7.2: one cycle for the house — same colour on every light, RGBW keeps its white, off = out of the cycle."""
+    await _setup(hass)
+    on = async_mock_service(hass, "light", "turn_on")
+    hass.states.async_set("light.cove", "on", {"supported_color_modes": ["hs"], "hs_color": [270, 100]})
+    hass.states.async_set("light.pool", "on", {"supported_color_modes": ["rgbw"], "rgbw_color": [0, 0, 255, 77]})
+    ws = await hass_ws_client(hass)
+    await ws.send_json({"id": 1, "type": f"{DOMAIN}/cycle/start", "entity_id": ["light.cove"]})
+    r = (await ws.receive_json())["result"]
+    await hass.async_block_till_done()
+    assert r["lights"] == ["light.cove"] and on[-1].data["hs_color"] == [0, 100]   # joins at the current colour (red)
+    c = hass.data[DOMAIN]["cycle"]
+    await ws.send_json({"id": 2, "type": f"{DOMAIN}/cycle/start", "entity_id": ["light.pool"]})
+    await ws.receive_json()
+    await hass.async_block_till_done()
+    assert on[-1].data["rgbw_color"] == [255, 0, 0, 77]   # white channel kept
+    n = len(on)
+    c._tick()
+    await hass.async_block_till_done()
+    sent = on[n:]
+    assert {tuple(x.data["entity_id"]) for x in sent} == {("light.cove",), ("light.pool",)}
+    assert all(x.data["transition"] == 2 for x in sent) and c.public()["color"] == "Orange"
+    hass.states.async_set("light.cove", "off")
+    await hass.async_block_till_done()
+    assert c.lights == {"light.pool"}
+    await ws.send_json({"id": 3, "type": f"{DOMAIN}/cycle/stop", "entity_id": ["light.pool"]})
+    assert (await ws.receive_json())["result"]["lights"] == []
+    assert c._timer is None

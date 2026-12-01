@@ -4,6 +4,7 @@ What this integration does:
   * serves the panel pages at /ssv_dashboard/panel.html, room.html, phone.html;
   * creates the labels the panels read (Light, Curtain, Scene Device, ...);
   * offers user-scene services so the people in the house can make their own (user) scenes safely;
+  * runs the Color cycle of RGB / RGBW lights (one cycle, every light in it the same colour);
   * runs the I'm away and Long Term away scenes of the 10″ panels (labels Away and Long Term);
   * shows floor heating on a relay (valve) and makes a Home Assistant thermostat from relay + room sensor;
   * makes the run timers chosen on the SSV Dashboard page and turns heated walls,
@@ -28,6 +29,7 @@ from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import entity_registry as er, label_registry as lr
 from homeassistant.loader import async_get_integration
 
+from .cycle import ColorCycle, async_register_ws as async_register_cycle_ws
 from .away import AwayManager, async_register_ws as async_register_away_ws
 from .const import CONF_NOTIFY, CONF_TIMER_ACTIONS, DOMAIN, LABELS, NAME, SETUP_PANEL, STATIC_URL
 from .http import async_register_files, local_served
@@ -54,6 +56,7 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
     async_register_panel_ws(hass)
     async_register_thermostat_ws(hass)
     async_register_away_ws(hass)
+    async_register_cycle_ws(hass)
     return True
 
 
@@ -80,6 +83,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     away = AwayManager(hass)   # 1.7.0: I'm away and Long Term away
     await away.async_start()
     data["away"] = away
+    data["cycle"] = ColorCycle(hass)   # 1.7.2: Color cycle of RGB / RGBW lights
     unsubs = [async_setup_start_heating(hass)]   # 1.6.4: floor heating starts at once under the set point
     if entry.options.get(CONF_TIMER_ACTIONS, True):
         unsubs.append(async_setup_timers(hass))
@@ -122,6 +126,9 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         except ValueError:  # a once-listener that already fired
             pass
     async_unload_scenes(hass)
+    cyc = data.pop("cycle", None)
+    if cyc:
+        cyc.stop()
     away = data.pop("away", None)
     if away:
         away.async_stop()

@@ -9,6 +9,7 @@ Everything on the panels is built from Home Assistant itself: floors → rooms �
 | Wall panel 10″ (`panel.html`) | Home, Rooms with a page per room, Lights, Climate (air conditioning; floor heating as a status line), Heating (heated walls and floor heating), Curtains, Water, Cameras, Intercom, Security — then, under a thin line, Schedule, Scenes, Automations — then Services; Night at the bottom. The menu scrolls when the tabs do not fit; every list that scrolls shows a thin line with a slider on its left. Floor buttons on Climate and Heating show how many devices are on, as on Lights |
 | Room panel 4″ (`room.html`) | Light, curtains, climate, WC and water of one room, night mode; the header shows the room's temperature and humidity, on the WC tab the WC's own (sensors labelled Temperature Humidity in the WC) |
 | Phone (`phone.html`) | Same logic with bottom tabs Home · Rooms · Lights · Climate · More; on a screen of 600 × 900 or more it switches to the Tablet dashboard |
+| RGB / RGBW lights | Tile like a dimmable light, in the light's own colour, with the colour name under it. Hold it: colour circle, BRIGHT, WHITE (RGBW only), 8 colours and **Color cycle** — the light goes round the 8 colours, a new one every 2.5 s with a 2 s transition; every light in the cycle shows the same colour at the same time. A picked colour, Off or tapping Color cycle again ends it. Labels RGB / RGBW, or found by the colour modes the light reports (the RGB label hides the White slider) |
 | I'm away / Long Term away | House scenes of the 10″ panels (not on 4″, tablet or phone). **I'm away** turns off everything labelled **Away**. **Long Term away** turns off the same, then while it is on: every evening switches lights on now and then (default from sunset to 23:00, 2–4 times, 5–20 min, 10–30 %) — lights labelled **Long Term**, none labelled: the Cove lights; once a week runs the air conditioners in Dry mode (default Sunday 13:00 for 1 h) — climates labelled Long Term with a Dry mode, none labelled: every AC. Tapping it again ends it. On the Scenes tab → Manage the owners change the settings, take a scene off Home, delete it or add it back |
 | User scenes | Made on the **Scenes** tab (no longer from Home); in **Manage** every user scene of the house is listed, also those shown only on other panels, with where each is shown — so any of them can be changed or deleted from the 10″ panel. The owner and users create, change and delete their own scenes from devices labelled **Scene Device** — only with values the device supports; brightness, colour, AC mode, set point and fan speed; each device can start later and go back after N minutes; check boxes choose the panels and the 10″ Home page |
 | Schedules | Schedule tab (10″, tablet, phone): device, days and On / Off times. All choices open in panel-style windows, never the white Android lists: **Device** — rooms on the left, devices with a coloured icon on the right (light — amber bulb, boiler — red drop, pump — green, AC — blue snowflake, floor / wall heating — red, curtains — violet, watering — teal); **Action** — On / Off, Open / Close, Heat or Cool / Off (climate rows with Heat / Cool also have a set point); **Time** — 24 h, two fields hours : minutes and a number pad that only lets you type 00–23 and 00–59; Sunrise / Sunset with a shift. Windows open and close softly |
@@ -104,7 +105,7 @@ Colours by group, so the list reads at a glance (a colour you set by hand is kep
 
 | Colour | Labels |
 | --- | --- |
-| Yellow | Light, On Off Only |
+| Yellow | Light, On Off Only, RGB, RGBW |
 | Orange | Climate, AC, UFH, Thermostat, Heated Wall, Temperature Humidity |
 | Purple | Curtain, Net, Blackout, Roller, Shutter, Left, Right, Both Sides |
 | Green | Scene, Scene Device, User Scene, Away, Long Term |
@@ -118,6 +119,8 @@ Colours by group, so the list reads at a glance (a colour you set by hand is kep
 | Label | Id | What for |
 | --- | --- | --- |
 | Light | `light` | Lights shown on the panels (also a switch that drives a light) |
+| RGB | `rgb` | Colour light: tile in its colour, hold for the colour window and Color cycle (no White slider) |
+| RGBW | `rgbw` | Colour light with a white channel: as RGB, plus the White slider |
 | On Off Only | `on_off_only` | Dimmable light shown as a plain On / Off switch; on floor heating (UFH) — only ⏻, no set point |
 | Climate | `climate` | Climate tab: room thermostats |
 | AC | `ac` | Air conditioners (with fan speed buttons on room panels) |

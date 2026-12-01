@@ -123,6 +123,22 @@ button{font:inherit;color:inherit;cursor:pointer;margin:0}
 .tile{position:relative;overflow:hidden;border-radius:22px;background:var(--surface);border:1px solid var(--line);padding:20px;display:flex;flex-direction:column;justify-content:space-between;color:var(--text);text-align:left;width:100%;height:100%;transition:border-color .12s;touch-action:none;min-width:0}
 .tile.on{border-color:#4E3F22}
 .lvl{position:absolute;left:0;right:0;bottom:0;background:#2A2113;transition:height .12s}
+/* 1.7.2: RGB / RGBW tile in the colour of the light (fill, icon, frame, caption) */
+.tile.on.rgb{border-color:var(--lb)}.tile.on.rgb .lvl{background:var(--lf)}.tile.on.rgb .d{background:var(--lc);color:var(--ld)}.tile.on.rgb .s{color:var(--ls)}.tile.on.rgb .pct span{color:var(--ls)}
+/* 1.7.2: colour window — circle, BRIGHT / WHITE tiles, 8 colours, Color cycle */
+.cwh{position:relative;width:236px;height:236px;flex:none;border-radius:50%;touch-action:none;cursor:crosshair;background:conic-gradient(hsl(0,100%,55%),hsl(60,100%,55%),hsl(120,100%,55%),hsl(180,100%,55%),hsl(240,100%,55%),hsl(300,100%,55%),hsl(360,100%,55%))}
+.cwh::after{content:"";position:absolute;inset:0;border-radius:50%;background:radial-gradient(circle,#fff 0%,rgba(255,255,255,0) 68%);pointer-events:none}
+.cwh i{position:absolute;z-index:1;width:26px;height:26px;margin:-16px 0 0 -16px;border-radius:50%;border:3px solid #fff;pointer-events:none}
+.cvs{position:relative;overflow:hidden;width:88px;height:236px;flex:none;border-radius:20px;background:var(--surface);border:1px solid var(--line);touch-action:none;cursor:ns-resize}
+.cvs .lvl{transition:none}.cvs .kn{right:31px}
+.cvs .lb{position:absolute;left:0;right:0;top:14px;text-align:center;font:500 11px var(--mono);letter-spacing:.12em;color:var(--text2)}
+.cvs .v{position:absolute;left:0;right:0;bottom:14px;text-align:center;font-size:26px;font-weight:300}
+.csw{width:52px;height:52px;border-radius:15px;border:2px solid transparent;padding:0}
+.csw.sel{border-color:#F3F6F8}
+.ccy{height:56px!important;min-height:56px;flex:none;width:100%;justify-content:center;gap:10px}
+.ccy .rb{width:22px;height:22px;border-radius:11px;flex:none;background:conic-gradient(hsl(0,100%,60%),hsl(60,100%,60%),hsl(120,100%,60%),hsl(180,100%,60%),hsl(240,100%,60%),hsl(300,100%,60%),hsl(360,100%,60%))}
+.ccy.on{background:#E6EDF3;color:#0B121A;border-color:#E6EDF3}
+@keyframes ccspin{to{transform:rotate(360deg)}}.ccy.on .rb{animation:ccspin 3s linear infinite}
 .tile .top,.tile .bot{position:relative;display:flex;min-width:0}
 .tile .top{justify-content:space-between;align-items:flex-start}
 .tile .bot{flex-direction:column;gap:6px}
@@ -752,7 +768,7 @@ async function connect(){
       ['entity_registry_updated','device_registry_updated','area_registry_updated','floor_registry_updated','label_registry_updated']
         .forEach(t => send({ type:'subscribe_events', event_type:t }).catch(() => {}));
       try { await loadRegistry(); } catch (e) { console.error('[panel] registry', e); }
-      loadAway();
+      loadAway(); loadCycle();
       FC = null; const wId = Object.keys(S).find(k => k.startsWith('weather.'));
       if (wId) { send({ type:'weather/subscribe_forecast', forecast_type:'daily', entity_id:wId }).catch(() => {}); FC_ID = msgId; }
     }
@@ -1040,14 +1056,29 @@ function viewLights(){
     <div style="display:grid;grid-template-columns:repeat(${Math.max(inFloor.length, 6)},minmax(0,1fr));gap:12px">${rbtn}</div>
     <div class="grid" style="grid-template-columns:repeat(4,minmax(0,1fr));grid-template-rows:repeat(${rows},minmax(0,1fr))${rows === 1 ? ';max-height:332px' : ''}">${items.map(lightTile).join('')}</div></div>`;
 }
+/* ---- 1.7.2: RGB / RGBW — labels RGB / RGBW, or found by the colour modes the light reports ---- */
+const CNAMES = [[0, 'Red'], [28, 'Orange'], [52, 'Yellow'], [120, 'Green'], [180, 'Turquoise'], [220, 'Blue'], [270, 'Violet'], [320, 'Pink']];
+const CYC = { lights: [] };
+async function loadCycle(){ try { const r = await send({ type: 'ssv_dashboard/cycle/get' }); if (r) Object.assign(CYC, r); schedule(); } catch (e) {} }
+const cycling = (id) => (CYC.lights || []).includes(id);
+function rgbKind(id){ if (onOffOnly(id)) return null; if (hasLabel(id, ['rgbw'])) return 'rgbw'; if (hasLabel(id, ['rgb'])) return 'rgb';
+  const m = attr(id, 'supported_color_modes') || []; if (m.some(x => ['rgbw', 'rgbww'].includes(x))) return 'rgbw'; if (m.some(x => ['hs', 'rgb', 'xy'].includes(x))) return 'rgb'; return null; }
+function lightHS(id){ const a = (st(id) || {}).attributes || {}; if (['color_temp', 'white'].includes(a.color_mode) || !a.hs_color) return null; return [a.hs_color[0], a.hs_color[1]]; }
+function hueName(hs){ if (!hs) return 'White'; if (hs[1] < 22) return 'White'; let best = CNAMES[0], d = 999;
+  CNAMES.forEach(c => { const x = Math.min(Math.abs(c[0] - hs[0]), 360 - Math.abs(c[0] - hs[0])); if (x < d) { d = x; best = c; } }); return d <= 14 && hs[1] > 80 ? best[1] : 'Custom'; }
+function whiteOf(id){ const a = (st(id) || {}).attributes || {}; if (a.rgbw_color) return Math.round(a.rgbw_color[3] / 2.55); if (a.rgbww_color) return Math.round(Math.max(a.rgbww_color[3], a.rgbww_color[4]) / 2.55); return 0; }
+const hsCss = (hs) => hs ? `hsl(${Math.round(hs[0])},100%,${Math.round(100 - 45 * hs[1] / 100)}%)` : '#F3E9D6';
+function hsRgb(h, s){ const f = (n) => { const k = (n + h / 60) % 6; return Math.round(255 * (1 - s / 100 * Math.max(0, Math.min(k, 4 - k, 1)))); }; return [f(5), f(3), f(1)]; }
+function tintVars(hs){ const h = Math.round(hs[0]); return `--lc:${hsCss(hs)};--ld:hsl(${h},60%,10%);--lf:hsl(${h},45%,12%);--lb:hsl(${h},35%,28%);--ls:hsl(${h},35%,70%)`; }
 function lightTile(id){
   const s = st(id); const na = !s || s.state === 'unavailable'; const on = !na && s.state === 'on';
+  const rk = !na && rgbKind(id), hs = on && rk ? lightHS(id) : null;
   const dim = dimmable(id); const b = bri(id); const name = NM(id);
   const lvl = on ? (dim && b != null ? b : 100) : 0;
   const val = na ? `<div class="st">--</div>` : (on && dim && b != null ? `<div class="pct">${b}<span>%</span></div>` : `<div class="st">${on?'On':'Off'}</div>`);
-  const sub = na ? 'Unavailable' : s._pending ? (on ? 'Turning on…' : 'Turning off…') : colorful(id) ? colorLabel(id) : dim ? 'Slide to dim' : 'Switch';
-  const sw = colorful(id) && on ? colorSwatch(id) : '';
-  return `<button class="tile${on?' on':''}${na?' na':''}" data-light="${id}" style="--p:${lvl/100}" ${na?'disabled':''}>
+  const sub = na ? 'Unavailable' : s._pending ? (on ? 'Turning on…' : 'Turning off…') : rk ? rk.toUpperCase() + (on ? ' · ' + (cycling(id) ? 'Cycle' : hueName(hs)) : '') : colorful(id) ? colorLabel(id) : dim ? 'Slide to dim' : 'Switch';
+  const sw = rk ? `<span class="cd" style="background:${on ? hsCss(hs) : '#3A4856'}"></span>` : colorful(id) && on ? colorSwatch(id) : '';
+  return `<button class="tile${on?' on':''}${na?' na':''}${hs ? ' rgb' : ''}" data-light="${id}" style="--p:${lvl/100}${hs ? ';' + tintVars(hs) : ''}" ${na?'disabled':''}>
     ${dim && !na ? '<div class="lvl pv"></div><i class="kn"></i>' : `<div class="lvl" style="height:${lvl}%"></div>`}
     <div class="top"><div class="d">${svg(s._pending ? 'arc' : lightIcon(id, name))}</div></div>
     <div class="bot">${val}<div class="t">${esc(name)}</div><div class="row" style="gap:8px">${sw}<span class="s">${sub}</span></div></div></button>`;
@@ -1078,6 +1109,57 @@ function openColor(id){
     <div class="row" style="gap:10px">${ps.map(p => `<button class="btn" data-preset="${p.k}" data-id="${id}" style="height:96px;flex-direction:column;gap:10px"><span class="cd" style="width:28px;height:28px;border-radius:14px;background:${p.sw}"></span>${p.name}</button>`).join('')}</div>
     <div class="row" style="gap:8px">${[10,30,60,100].map(p => `<button class="btn" data-bp="${p}" data-id="${id}">${p} %</button>`).join('')}<button class="btn" data-bp="0" data-id="${id}">Off</button></div></div>`);
 }
+/* ---- 1.7.2: RGB / RGBW colour window (hold the tile) ---- */
+let CW = null, cwT = 0, cwLast = 0;
+function openRGB(id){ CW = { id, drag: null }; rgbPaint(); }
+function cwVals(){ const id = CW.id; const on = isOn(id);
+  return { on, hs: (CW.drag && CW.hs) || lightHS(id), b: CW.drag === 'b' ? CW.b : (on ? (bri(id) ?? 100) : 0), w: CW.drag === 'w' ? CW.w : whiteOf(id), k: rgbKind(id), cyc: cycling(id) }; }
+function rgbPaint(){
+  if (!CW) return; const id = CW.id, V = cwVals(), hs = V.on ? V.hs : null; const col = hsCss(hs), h = hs ? Math.round(hs[0]) : 40;
+  const sq = V.on ? `background:${col};color:hsl(${h},60%,10%);border-color:${col}` : '';
+  const ang = ((hs ? hs[0] : 0) - 90) * Math.PI / 180, r = 118 * (hs ? hs[1] / 100 : 0);
+  const vs = (k, lb, v, fill) => `<div class="cvs" data-cvs="${k}"><div class="lvl" style="height:${v}%;background:${fill}"></div><i class="kn" style="bottom:${v}%;margin-bottom:-3px;position:absolute;width:28px;height:6px;border-radius:3px;background:${v ? '#E6EDF3' : '#3A4856'}"></i><div class="lb">${lb}</div><div class="v">${v}%</div></div>`;
+  const room = (M.byId[areaOf(id)] || {}).name || '';
+  openOv(`<div class="dlg wide" style="gap:18px;height:auto;min-height:0">
+    <div class="row" style="gap:12px"><div class="d" style="width:52px;height:52px;border-radius:16px;display:flex;align-items:center;justify-content:center;background:${V.on ? col : '#16212C'};color:${V.on ? `hsl(${h},60%,10%)` : 'var(--text2)'}">${svg(lightIcon(id, NM(id)))}</div>
+      <div class="col" style="flex:1;min-width:0"><div class="n" style="font-size:28px">${esc(NM(id))}</div><div class="s">${V.k.toUpperCase()}${room ? ' · ' + esc(room) : ''}${V.cyc ? ' · Cycle' : ''}</div></div>
+      <button class="btn sq" data-cwpow="1" aria-label="Power" style="${sq}">${svg('power')}</button><button class="btn sq" data-act="close" aria-label="Close">${svg('x')}</button></div>
+    <div class="row" style="gap:16px;align-items:center">
+      <div class="cwh" data-cwh="1" role="img" aria-label="Colour"><i style="left:${118 + Math.cos(ang) * r}px;top:${118 + Math.sin(ang) * r}px;background:${col}"></i></div>
+      ${vs('b', 'BRIGHT', V.b, `hsl(${h},45%,14%)`)}${V.k === 'rgbw' ? vs('w', 'WHITE', V.w, '#2A3036') : ''}
+      <div class="col" style="flex:1;min-width:0;gap:12px">
+        <div style="display:grid;grid-template-columns:repeat(4,52px);gap:10px">${CNAMES.map(([hh, n]) => `<button class="csw${V.on && !V.cyc && hs && hueName(hs) === n ? ' sel' : ''}" data-cwhue="${hh}" aria-label="${n}" title="${n}" style="background:${hsCss([hh, 100])}"></button>`).join('')}</div>
+        <button class="btn ccy${V.cyc ? ' on' : ''}" data-cwcyc="1"><span class="rb"></span>${V.cyc ? 'CYCLING · STOP' : 'COLOR CYCLE'}</button></div></div></div>`, 'rgb');
+}
+function cwSend(data, now){ const id = CW.id; clearTimeout(cwT);
+  const go = () => { cwLast = Date.now(); optimistic(id, 'on'); call('light', 'turn_on', data, { entity_id: id }); };
+  if (now || Date.now() - cwLast > 300) go(); else cwT = setTimeout(go, 300 - (Date.now() - cwLast)); }
+function cwColor(hs, now){ const id = CW.id; if (cycling(id)) cycleStop(id);
+  if (rgbKind(id) === 'rgbw' && (attr(id, 'supported_color_modes') || []).includes('rgbw')) cwSend({ rgbw_color: hsRgb(hs[0], hs[1]).concat([Math.round(whiteOf(id) * 2.55)]) }, now);
+  else cwSend({ hs_color: [Math.round(hs[0]), Math.round(hs[1])] }, now); }
+function cwWhite(w, now){ const id = CW.id; const hs = lightHS(id) || [0, 0]; const m = attr(id, 'supported_color_modes') || [];
+  if (m.includes('rgbw')) cwSend({ rgbw_color: hsRgb(hs[0], hs[1]).concat([Math.round(w * 2.55)]) }, now);
+  else if (m.includes('rgbww')) cwSend({ rgbww_color: hsRgb(hs[0], hs[1]).concat([Math.round(w * 2.55), Math.round(w * 2.55)]) }, now); }
+async function cycleStart(id){ try { const r = await send({ type: 'ssv_dashboard/cycle/start', entity_id: [id] }); if (r) Object.assign(CYC, r); toast('Color cycle on'); } catch (e) { toast('Not done'); } schedule(); }
+async function cycleStop(id){ CYC.lights = (CYC.lights || []).filter(x => x !== id); try { const r = await send({ type: 'ssv_dashboard/cycle/stop', entity_id: [id] }); if (r) Object.assign(CYC, r); } catch (e) {} schedule(); }
+function cwPoint(e){ const el = CW.drag === 'hs' ? $('ov').querySelector('[data-cwh]') : $('ov').querySelector(`[data-cvs="${CW.drag}"]`); if (!el) return; const r = el.getBoundingClientRect();
+  if (CW.drag === 'hs') { const dx = e.clientX - r.left - r.width / 2, dy = e.clientY - r.top - r.height / 2;
+    CW.hs = [(Math.atan2(dx, -dy) * 180 / Math.PI + 360) % 360, Math.min(100, Math.hypot(dx, dy) / (r.width / 2) * 100)]; cwColor(CW.hs); }
+  else { const v = Math.max(CW.drag === 'b' ? 1 : 0, Math.min(100, Math.round((r.bottom - e.clientY) / r.height * 100))); CW[CW.drag] = v;
+    if (CW.drag === 'b') cwSend({ brightness_pct: v }); else cwWhite(v); }
+  rgbPaint(); }
+document.addEventListener('pointerdown', (e) => { if (!CW || ovKind !== 'rgb') return; const el = e.target.closest('[data-cwh],[data-cvs]'); if (!el) return;
+  e.preventDefault(); CW.drag = el.dataset.cwh ? 'hs' : el.dataset.cvs; cwPoint(e); }, true);
+document.addEventListener('pointermove', (e) => { if (CW && CW.drag) cwPoint(e); });
+document.addEventListener('pointerup', () => { if (!CW || !CW.drag) return; const k = CW.drag;
+  if (k === 'hs' && CW.hs) cwColor(CW.hs, true); else if (k === 'b') cwSend({ brightness_pct: CW.b }, true); else if (k === 'w') cwWhite(CW.w, true);
+  setTimeout(() => { if (CW) { CW.drag = null; CW.hs = null; } }, 1200); });
+document.addEventListener('click', (e) => { const el = e.target.closest('button'); if (!el || !CW || ovKind !== 'rgb') return; const d = el.dataset;
+  if (d.cwhue != null) { const hs = [+d.cwhue, 100]; CW.hs = hs; CW.drag = 'pick'; cwColor(hs, true); rgbPaint(); setTimeout(() => { if (CW) { CW.drag = null; CW.hs = null; } }, 1500); return; }
+  if (d.cwcyc) { const id = CW.id; cycling(id) ? cycleStop(id).then(() => toast('Color cycle stopped')) : cycleStart(id); return; }
+  if (d.cwpow) { const id = CW.id; if (isOn(id)) { if (cycling(id)) cycleStop(id); optimistic(id, 'off'); call('light', 'turn_off', {}, { entity_id: id }); } else { optimistic(id, 'on'); call('light', 'turn_on', {}, { entity_id: id }); } return; }
+});
+
 function applyPreset(id, k){
   const p = PRESETS.find(x => x.k === k); const modes = attr(id, 'supported_color_modes') || [];
   const data = {};
@@ -1350,6 +1432,7 @@ function render(){
   $('view').innerHTML = safe(v, UNAVAILABLE);
   if ($('night').classList.contains('show')) safe(renderNight);
   if (ovKind === 'door') safe(refreshDoorOv);
+  if (ovKind === 'rgb' && CW && !CW.drag) safe(rgbPaint);
   safe(mountRtc);
 }
 
@@ -1389,7 +1472,7 @@ stage.addEventListener('pointerdown', (e) => {
   const t = e.target.closest('[data-light]');
   if (t && real(t.dataset.light)) {
     const id = t.dataset.light;
-    if (colorful(id)) lpTimer = setTimeout(() => { suppressClick = true; dragging = null; openColor(id); }, 550);
+    if (colorful(id)) lpTimer = setTimeout(() => { suppressClick = true; dragging = null; rgbKind(id) ? openRGB(id) : openColor(id); }, 550);
     if (dimmable(id)) { const v0 = isOn(id) ? (bri(id) ?? 100) : 0;
       dragging = { kind:'light', el:t, id, x0:e.clientX, y0:e.clientY, v0, v:v0, size:t.getBoundingClientRect().height, active:false, t:0, pid:e.pointerId }; }
     return;
@@ -2145,7 +2228,7 @@ function viewScenes(){
 let AWAY = null, awayT = 0, AE = null;
 const AW = { im_away: { name: "I'm away", icon: 'door' }, long_term: { name: 'Long Term away', icon: 'plane' } };
 const bigPanel = () => !window.SSV_PHONE && (!CFG || !CFG.type || CFG.type === 'wall');
-async function loadAway(){ clearTimeout(awayT); awayT = setTimeout(loadAway, 60000);
+async function loadAway(){ clearTimeout(awayT); awayT = setTimeout(() => { loadAway(); loadCycle(); }, 60000);
   try { AWAY = await send({ type: 'ssv_dashboard/away/get' }); schedule(); } catch (e) {} }
 const awayHas = (m) => bigPanel() && AWAY && AWAY[m] && AWAY[m].exists;
 const awayOnHome = () => ['im_away', 'long_term'].filter(m => awayHas(m) && AWAY[m].home);
@@ -2370,7 +2453,7 @@ stage.addEventListener('click', (e) => {
   if (d.sxdelno) { E.confirm = false; sxPaint(); return; }
   if (d.sxdelok) { sxDelete(); return; }
 });
-function closeOv(){ ovKind = null; SX.ed = null; AE = null; if (typeof ED !== 'undefined' && ED) ED.pk = null; const ov = $('ov');
+function closeOv(){ ovKind = null; SX.ed = null; AE = null; CW = null; if (typeof ED !== 'undefined' && ED) ED.pk = null; const ov = $('ov');
   if (!ov.classList.contains('show')) { ov.innerHTML = ''; return; }
   const t = ++ovSeq; ov.classList.add('out');
   setTimeout(() => { if (t !== ovSeq) return; ov.classList.remove('show', 'out', 'still'); ov.innerHTML = ''; }, 170); }

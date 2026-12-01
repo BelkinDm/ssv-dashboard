@@ -19,6 +19,8 @@ SETUP_PANEL = "ssv-setup"
 LABELS: dict[str, tuple[str, str]] = {
     "light": ("Light", "mdi:lightbulb"),
     "on_off_only": ("On Off Only", "mdi:toggle-switch"),
+    "rgb": ("RGB", "mdi:palette"),
+    "rgbw": ("RGBW", "mdi:palette-advanced"),
     "climate": ("Climate", "mdi:thermostat"),
     "ac": ("AC", "mdi:air-conditioner"),
     "ufh": ("UFH", "mdi:heating-coil"),
@@ -55,7 +57,7 @@ LABELS: dict[str, tuple[str, str]] = {
 # Label colours by group (Home Assistant's label colours), so Settings → Labels reads at a glance.
 # Set when a label has no colour yet; a colour chosen by hand is kept.
 LABEL_GROUP_COLOR: dict[str, tuple[str, tuple[str, ...]]] = {
-    "lights":   ("yellow", ("light", "on_off_only")),
+    "lights":   ("yellow", ("light", "on_off_only", "rgb", "rgbw")),
     "climate":  ("orange", ("climate", "ac", "ufh", "thermostat", "heated_wall", "t_h")),
     "curtains": ("purple", ("curtain", "net", "blackout", "roller", "shutter", "left", "right", "both_side")),
     "scenes":   ("green", ("scene", "scene_device", "user_scene", "away", "long_term")),
@@ -71,6 +73,8 @@ ROOM_LABEL_COLOR = "grey"       # <Room> labels made for the areas of the panels
 # What each label does — shown in the Labels list at the bottom of the SSV Dashboard page
 LABEL_USE: dict[str, str] = {
     "light": "Lights shown on the panels (also a switch that drives a light)",
+    "rgb": "Colour light (RGB): tile in its colour; hold it for the colour window with Color cycle (found by itself when the light reports colour modes)",
+    "rgbw": "Colour light with a white channel (RGBW): as RGB, plus a White slider",
     "on_off_only": "Dimmable light shown as a plain On / Off switch; on floor heating (UFH) — only ⏻, no set point",
     "thermostat": "Floor heating (UFH) shown as a thermostat: ⏻, set point, Heating / Standby (the default for a climate)",
     "climate": "Climate tab: room thermostats",
