@@ -701,3 +701,115 @@ async def test_services_demo_and_telegram_request(hass, hass_ws_client, hass_cli
     msg = await ws.receive_json()
     assert msg["success"] and msg["result"]["again"] is True
     assert aioclient_mock.call_count == 1
+
+
+async def test_panel_automations(hass, hass_ws_client):
+    """1.9.0: WHEN / IF / THEN from the panel → automations.yaml; only devices labelled Automation; pause; read-only after a change in HA."""
+    with open(hass.config.path("configuration.yaml"), "w") as f:
+        f.write("scene: !include scenes.yaml\nautomation: !include automations.yaml\n")
+    with open(hass.config.path("scenes.yaml"), "w") as f:
+        f.write("[]\n")
+    with open(hass.config.path("automations.yaml"), "w") as f:
+        f.write("- id: mine\n  alias: Installer\n  triggers: []\n  actions: []\n")
+    assert await async_setup_component(hass, "http", {})
+    assert await async_setup_component(hass, "scene", {})
+    assert await async_setup_component(hass, "automation", {"automation": []})
+    entry = MockConfigEntry(domain=DOMAIN, data={}, options={"timer_actions": True})
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    reg = er.async_get(hass)
+    win = reg.async_get_or_create("binary_sensor", "test", "win", suggested_object_id="window")
+    ac = reg.async_get_or_create("climate", "test", "ac", suggested_object_id="ac")
+    lamp = reg.async_get_or_create("light", "test", "lamp", suggested_object_id="lamp")
+    reg.async_update_entity(win.entity_id, labels={"automation"})
+    reg.async_update_entity(ac.entity_id, labels={"automation"})
+    hass.states.async_set(win.entity_id, "off", {"device_class": "window"})
+    hass.states.async_set(ac.entity_id, "cool", {"hvac_modes": ["off", "cool", "heat"], "min_temp": 16, "max_temp": 30})
+    hass.states.async_set(lamp.entity_id, "off", {})
+
+    ws = await hass_ws_client(hass)
+    model = {"name": "AC off · window", "when": [{"kind": "device", "entity": win.entity_id, "state": "on", "for": 2}],
+             "if": [{"kind": "days", "days": ["mon", "tue"]}], "then": [{"kind": "device", "entity": ac.entity_id, "do": "off"}]}
+    await ws.send_json({"id": 1, "type": f"{DOMAIN}/auto/save", "model": model})
+    msg = await ws.receive_json()
+    assert msg["success"], msg
+    aid = msg["result"]["id"]
+    assert aid.startswith("ssv_auto_")
+    text = open(hass.config.path("automations.yaml")).read()
+    assert "id: mine" in text and aid in text and "climate.turn_off" in text
+
+    # a device without the label Automation is refused
+    bad = dict(model, then=[{"kind": "device", "entity": lamp.entity_id, "do": "on"}])
+    await ws.send_json({"id": 2, "type": f"{DOMAIN}/auto/save", "model": bad})
+    msg = await ws.receive_json()
+    assert not msg["success"] and "Automation" in msg["error"]["message"]
+
+    await ws.send_json({"id": 3, "type": f"{DOMAIN}/auto/list"})
+    msg = await ws.receive_json()
+    items = msg["result"]["items"]
+    assert len(items) == 1 and items[0]["id"] == aid and not items[0]["readonly"] and items[0]["model"]["name"] == "AC off · window"
+    assert items[0]["entity_id"] and items[0]["on"] is True and msg["result"]["multi"] is False
+
+    await ws.send_json({"id": 4, "type": f"{DOMAIN}/auto/pause", "auto": aid, "on": False})
+    assert (await ws.receive_json())["success"]
+    assert hass.states.get(items[0]["entity_id"]).state == "off"
+
+    # changed in Home Assistant → read-only on the panel, saving refused
+    with open(hass.config.path("automations.yaml")) as f:
+        txt = f.read()
+    with open(hass.config.path("automations.yaml"), "w") as f:
+        f.write(txt.replace("AC off · window", "Edited by hand"))
+    await ws.send_json({"id": 5, "type": f"{DOMAIN}/auto/list"})
+    assert (await ws.receive_json())["result"]["items"][0]["readonly"] is True
+    await ws.send_json({"id": 6, "type": f"{DOMAIN}/auto/save", "auto": aid, "model": model})
+    assert not (await ws.receive_json())["success"]
+
+    await ws.send_json({"id": 7, "type": f"{DOMAIN}/auto/delete", "auto": aid})
+    assert (await ws.receive_json())["success"]
+    text = open(hass.config.path("automations.yaml")).read()
+    assert aid not in text and "id: mine" in text
+    await ws.send_json({"id": 8, "type": f"{DOMAIN}/auto/delete", "auto": "mine"})
+    assert not (await ws.receive_json())["success"]
+
+
+async def test_automation_build_parts(hass):
+    """Every trigger, condition and action kind builds; no disarm / unlock action exists."""
+    from custom_components.ssv_dashboard.automations import Bad, build
+    await _setup(hass)
+    reg = er.async_get(hass)
+    for dom, oid, st, at in (("sensor", "temp", "24", {"device_class": "temperature"}), ("cover", "blind", "open", {}), ("light", "cove", "on", {}),
+                             ("alarm_control_panel", "ajax", "disarmed", {}), ("weather", "home", "sunny", {}), ("person", "dima", "home", {"device_trackers": ["device_tracker.pixel"]})):
+        e = reg.async_get_or_create(dom, "test", oid, suggested_object_id=oid)
+        reg.async_update_entity(e.entity_id, labels={"automation"})
+        hass.states.async_set(e.entity_id, st, at)
+    hass.services.async_register("notify", "mobile_app_pixel", lambda c: None)
+    hass.states.async_set("scene.relax", "2026-12-01T10:00:00")
+    m = {"name": "All", "when": [
+        {"kind": "value", "entity": "sensor.temp", "op": "above", "value": 26, "for": 5},
+        {"kind": "scene", "entity": "scene.relax"}, {"kind": "scene", "entity": "away:im_away"},
+        {"kind": "alarm", "entity": "alarm_control_panel.ajax", "state": "armed_away"},
+        {"kind": "presence", "event": "left"}, {"kind": "forecast", "hours": 3}],
+        "if": [{"kind": "time", "after": "08:00", "before": "22:00"}, {"kind": "sun", "when": "night"},
+               {"kind": "weather", "cond": "dry"}, {"kind": "presence", "who": "away"}, {"kind": "alarm", "entity": "alarm_control_panel.ajax", "state": "armed"}],
+        "then": [{"kind": "device", "entity": "cover.blind", "do": "position", "position": 30}, {"kind": "device", "entity": "light.cove", "do": "on", "brightness": 40},
+                 {"kind": "scene", "entity": "scene.relax"}, {"kind": "wait", "minutes": 5}, {"kind": "notify", "message": "Rain soon, windows open"}]}
+    cfg = build(hass, "ssv_auto_x", m)
+    assert len(cfg["triggers"]) == 6 and len(cfg["conditions"]) == 5
+    assert cfg["actions"][0]["action"] == "weather.get_forecasts" and cfg["actions"][-1]["action"] == "notify.mobile_app_pixel"
+    assert cfg["triggers"][2] == {"id": "t2", "trigger": "event", "event_type": f"{DOMAIN}_away", "event_data": {"mode": "im_away"}}
+    from homeassistant.components.automation.config import async_validate_config_item
+    assert await async_setup_component(hass, "automation", {"automation": []})
+    ok = await async_validate_config_item(hass, "ssv_auto_x", cfg)
+    assert ok is not None and not getattr(ok, "validation_error", None), getattr(ok, "validation_error", None)
+    from homeassistant.helpers.template import Template
+    tpl = Template(cfg["actions"][1]["value_template"], hass)
+    fc = lambda conds: {"weather.home": {"forecast": [{"condition": c} for c in conds]}}  # noqa: E731
+    assert tpl.async_render({"trigger": {"id": "forecast"}, "fc": fc(["sunny", "sunny", "rainy", "rainy"])}) is True
+    assert tpl.async_render({"trigger": {"id": "forecast"}, "fc": fc(["sunny", "rainy", "rainy", "rainy"])}) is False
+    assert tpl.async_render({"trigger": {"id": "t0"}}) in (True, "true")
+    cfg = build(hass, "ssv_auto_z", dict(m, when=[{"kind": "time", "at": "07:30"}, {"kind": "sun", "event": "sunset", "offset": -15}]))
+    assert cfg["triggers"][1]["offset"] == "-00:15:00" and cfg["actions"][0]["action"] != "weather.get_forecasts"
+    with pytest.raises(Bad):
+        build(hass, "ssv_auto_y", dict(m, then=[{"kind": "device", "entity": "alarm_control_panel.ajax", "do": "off"}]))

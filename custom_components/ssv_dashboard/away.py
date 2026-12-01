@@ -178,6 +178,7 @@ class AwayManager:
             lt["active"], lt["since"] = True, dt_util.now().isoformat()
             self._save()
             self._plan_evening(dt_util.now())
+        self.hass.bus.async_fire(f"{DOMAIN}_away", {"mode": mode})   # 1.9.0: trigger for panel automations
         _LOGGER.info("%s: %s devices turned off", mode, n)
         return {"off": n, "active": self.cfg["long_term"]["active"]}
 

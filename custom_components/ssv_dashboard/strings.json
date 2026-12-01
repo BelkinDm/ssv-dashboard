@@ -3,7 +3,10 @@
     "step": {
       "user": {
         "title": "SSV Dashboard",
-        "description": "Adds the wall panel, room panel, phone and tablet dashboards. After this, open **SSV Dashboard** in the sidebar to create the dashboards."
+        "description": "Adds the wall panel, room panel, phone and tablet dashboards. After this, open **SSV Dashboard** in the sidebar to create the dashboards.",
+        "data": {
+          "accounts": "Phones (Automations: who gets Notify, who came or left)"
+        }
       }
     },
     "abort": {
@@ -18,7 +21,8 @@
           "timer_actions": "Turn heated walls and water off when their run timer ends",
           "notify_service": "Push update news to (notify service, e.g. notify.mobile_app_phone)",
           "telegram_token": "Services → Request: Telegram bot token",
-          "telegram_chat_id": "Services → Request: Telegram chat ID (who gets the requests)"
+          "telegram_chat_id": "Services → Request: Telegram chat ID (who gets the requests)",
+          "accounts": "Phones (Automations: who gets Notify, who came or left)"
         }
       }
     }

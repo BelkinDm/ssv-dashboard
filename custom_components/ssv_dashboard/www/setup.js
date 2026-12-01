@@ -180,6 +180,34 @@ class SSVSetup extends HTMLElement {
       <p>Relays and valves with the label UFH. Without a room sensor the panels show On / Off. With a sensor, <b>Make thermostat</b> creates Home Assistant's Generic Thermostat (relay + sensor): the panels then show the room temperature and the set point, and the relay itself is hidden (label No Panel). Defaults: set point 16–35 °C, step 1 °C; heats up to the set point, then Standby until the room is 2 °C under it (switched on under the set point it heats at once); at least 5 min between valve switchings — change them in the thermostat's options.</p>
       <table><tr><th style="width:30%">Relay</th><th style="width:16%">Room</th><th style="width:22%">Room sensor</th><th>Thermostat</th></tr>${rows}</table></div>`;
   }
+  /* 1.9.0: which devices the people may use in their automations (label Automation) */
+  autoCard() {
+    const S = this.st, h = this._hass || {}, st = h.states || {}, E = h.entities || {}, D = h.devices || {};
+    const DOMS = ['binary_sensor', 'sensor', 'light', 'switch', 'input_boolean', 'fan', 'climate', 'cover', 'lock', 'media_player'];
+    const KIND = (d) => ['light', 'climate', 'cover', 'binary_sensor', 'sensor'].includes(d) ? d : 'other';
+    const TYPES = [['all', 'All'], ['light', 'Lights'], ['climate', 'Climate'], ['cover', 'Curtains'], ['binary_sensor', 'Doors, windows, motion, leaks'], ['sensor', 'Temperature, humidity'], ['other', 'Switches and others']];
+    const f = S.autoType || 'all';
+    const areaOf = (eid) => { const e = E[eid] || {}; return e.area_id || (D[e.device_id] || {}).area_id || ''; };
+    const aname = (aid) => (S.areas.find(a => a.area_id === aid) || {}).name || 'No area';
+    const list = (S.ents || []).filter(e => { const d = e.ei.split('.')[0]; if (!DOMS.includes(d) || !st[e.ei] || (e.lb || []).includes('no_panel')) return false;
+      if (d === 'sensor' && !['temperature', 'humidity'].includes(st[e.ei].attributes.device_class)) return false; return f === 'all' || KIND(d) === f; });
+    const groups = {}; list.forEach(e => { const a = areaOf(e.ei); (groups[a] = groups[a] || []).push(e); });
+    const keys = Object.keys(groups).sort((x, y) => aname(x).localeCompare(aname(y)));
+    const nm = (eid) => (st[eid] && st[eid].attributes.friendly_name) || eid;
+    const on = list.filter(e => (e.lb || []).includes('automation')).length;
+    const rows = keys.map(k => { const g = groups[k].sort((x, y) => nm(x.ei).localeCompare(nm(y.ei))); const all = g.every(e => (e.lb || []).includes('automation'));
+      return `<div style="margin-top:12px"><div class="row" style="justify-content:space-between"><b>${esc(aname(k))}</b><button class="sec" data-auroom="${esc(k)}" data-on="${all ? 0 : 1}">${all ? 'Untick all' : 'Tick all'} in this room</button></div>
+        <div class="box" style="margin-top:6px">${g.map(e => `<label class="chk"><input type="checkbox" data-f="auto" data-e="${esc(e.ei)}" ${(e.lb || []).includes('automation') ? 'checked' : ''}>${esc(nm(e.ei))} <span class="mono dim">${esc(e.ei.split('.')[0])}</span></label>`).join('')}</div></div>`; }).join('');
+    return `<div class="card"><h2>Automation</h2>
+      <p>Devices the people in the house may use on the Automations tab (10″, tablet, phone) — as a trigger, a condition or an action. A tick puts the label <span class="mono">Automation</span> on the device; untick takes it off. Devices labelled No Panel are not listed. Sun, weather, people and the alarm are always offered; disarm and unlock are never possible from a panel automation.</p>
+      <div class="row"><label style="flex-direction:row;align-items:center;gap:8px">Show <select data-f="autotype">${TYPES.map(([k, n]) => `<option value="${k}" ${k === f ? 'selected' : ''}>${n}</option>`).join('')}</select></label><span class="dim">${on} of ${list.length} ticked</span></div>
+      ${rows || '<p class="dim">No devices of this kind.</p>'}</div>`;
+  }
+  async autoLabel(ids, on) {
+    await this.ws({ type: 'ssv_dashboard/auto/label', entities: ids, on });
+    (this.st.ents || []).forEach(e => { if (!ids.includes(e.ei)) return; const lb = new Set(e.lb || []); if (on) lb.add('automation'); else lb.delete('automation'); e.lb = [...lb]; });
+    this.render();
+  }
   /* the start file for one panel: kept on the tablet, Fully Kiosk Start URL; opens the panel when HA answers */
   async startFile(id) {
     const p = this.st.panels.find(x => x.id === id); if (!p) throw new Error('No panel ' + id);
@@ -219,6 +247,8 @@ class SSVSetup extends HTMLElement {
   change(e) {
     const t = e.target; const f = t.dataset.f; if (!f) return;
     if (f === 'ton') { this.st.timers[+t.dataset.i].on = t.checked; this.st.tdirty = true; return this.render(); }
+    if (f === 'auto') { this.autoLabel([t.dataset.e], t.checked).catch(er => this.log('Automation label · ' + (er.message || er.code), true)); return; }
+    if (f === 'autotype') { this.st.autoType = t.value; return this.render(); }
     const ed = this.st.ed; if (!ed) return;
     if (f === 'attarea') { ed.attached[+t.dataset.i].area = t.value || null; return; }
     if (f === 'type') { ed.type = t.value; if (ed.type === 'room' && !ed._existing && !(ed.attached || []).length) ed.attached = [{ name: 'WC', area: null }]; }
@@ -254,6 +284,9 @@ class SSVSetup extends HTMLElement {
     if (a.mkterm != null) { const x = S.therm[+a.mkterm]; const sel = this.shadowRoot.querySelector(`[data-tsensor="${a.mkterm}"]`);
       const sensor = sel ? sel.value : x.sensors[0];
       return this.run('Thermostat', async () => { const r = await this.ws({ type: 'ssv_dashboard/thermostats/make', relay: x.relay, sensor }); return x.name + ' → ' + r.climate; }); }
+    if (a.auroom != null) { const h = this._hass || {}, E = h.entities || {}, D = h.devices || {};
+      const ids = [...this.shadowRoot.querySelectorAll('input[data-f="auto"]')].map(x => x.dataset.e).filter(eid => { const e = E[eid] || {}; return (e.area_id || (D[e.device_id] || {}).area_id || '') === a.auroom; });
+      return this.autoLabel(ids, a.on === '1').catch(er => this.log('Automation label · ' + (er.message || er.code), true)); }
     if (a.startfile) return this.run('Start file', () => this.startFile(a.startfile));
     if (a.default) return this.run('Start page', () => this.setDefault(a.default));
   }
@@ -347,6 +380,7 @@ class SSVSetup extends HTMLElement {
         <table><tr><th style="width:24%">Dashboard</th><th style="width:13%">Page</th><th colspan="2">Address</th><th style="width:27%"></th></tr>${legacyRows}</table></div>` : ''}
 
       ${this.thermCard()}
+      ${this.autoCard()}
       <div class="card"><h2>Run timers</h2>
         <p>Everything that can run for a while: heated walls, hot water, recirculation (floor heating has no Run buttons: On / Off, set point and schedules). Tick what should have Run buttons and type the buttons in minutes (up to 4, e.g. 60, 120, 180). Nothing is made until you press Save; untick + Save removes the timer. SSV Dashboard turns the device off when the timer ends.</p>
         <table><tr><th style="width:30%">Device</th><th style="width:14%">Kind</th><th style="width:20%">Buttons, minutes</th><th>Timer</th><th style="width:8%">Made</th></tr>${runRows}</table>

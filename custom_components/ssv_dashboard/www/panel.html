@@ -2373,11 +2373,234 @@ stage.addEventListener('click', (e) => {
   if (d.awdelok) { const m = AE.mode; awayCall('delete', { mode: m }).then(() => { AE = null; closeOv(); toast(`“${AW[m].name}” deleted`); render(); }).catch((er) => { AE.err = sxErr(er); awayPaint(); }); return; }
 });
 
-/* 1.7.0: Automations — the tab is there, the editor comes in a later version */
+/* ===== 1.9.0: Automations — WHEN / IF / THEN made by the people in the house (10″, tablet, phone; not on 4″) =====
+   Devices: entities labelled Automation. The panel sends a small model; the integration checks it and writes the HA automation. */
+const AU = { list:null, multi:false, people:[], yaml:true, weather:false, t:0, busy:false };
+let AE2 = null;   /* editor: { id, name, when:[], if:[], then:[], pick:null|{blk, idx, f, step}, err, busy, confirm } */
+async function loadAuto(force){ if (!force && Date.now() - AU.t < 15000) return; AU.t = Date.now();
+  try { const r = await send({ type: 'ssv_dashboard/auto/list' }); AU.list = r.items || []; AU.multi = !!r.multi; AU.people = r.people || []; AU.yaml = r.yaml !== false; AU.weather = !!r.weather; if (view === 'automations') render(); } catch (e) { if (!AU.list) AU.list = []; } }
+const auEnts = (doms, numeric) => Object.keys(S).filter(id => hasLabel(id, ['automation']) && doms.includes(dmn(id)) && show(id) && (!numeric || dmn(id) === 'climate' || !isNaN(parseFloat(S[id].state))))
+  .sort((a, b) => String(NM(a)).localeCompare(String(NM(b))));
+const AU_TRIG_DOM = ['binary_sensor', 'light', 'switch', 'input_boolean', 'fan', 'climate', 'cover', 'lock', 'media_player'];
+const AU_ACT_DOM = ['light', 'switch', 'input_boolean', 'fan', 'climate', 'cover'];
+const auAlarm = () => Object.keys(S).filter(id => dmn(id) === 'alarm_control_panel')[0];
+const auName = (id) => id && S[id] ? (safe(() => schName(id), '') || NM(id)) : (id || '—');
+const auPerson = (pid) => { const p = AU.people.find(x => x.id === pid); return p ? p.name : 'Someone'; };
+const auMin = (m) => m ? ` for ${m} min` : '';
+const auSigned = (m) => !m ? '' : (m < 0 ? ' −' : ' +') + Math.abs(m) + ' min';
+function auStateWord(id, s){ const d = dmn(id || ''), dc = attr(id, 'device_class');
+  if (d === 'binary_sensor') { const w = { door:['opens', 'closes'], window:['opens', 'closes'], opening:['opens', 'closes'], garage_door:['opens', 'closes'], motion:['detects motion', 'clear'], occupancy:['detects someone', 'clear'], presence:['detects someone', 'clear'], moisture:['detects water', 'dry'], smoke:['detects smoke', 'clear'], gas:['detects gas', 'clear'] }[dc] || ['on', 'off']; return s === 'on' ? w[0] : w[1]; }
+  if (d === 'cover') return s === 'open' ? 'opens' : 'closes'; if (d === 'lock') return s === 'locked' ? 'locks' : 'unlocks';
+  return s === 'on' ? 'turns on' : s === 'off' ? 'turns off' : s; }
+function auIsWord(id, s){ const w = auStateWord(id, s); return { 'opens':'is open', 'closes':'is closed', 'turns on':'is on', 'turns off':'is off', 'locks':'is locked', 'unlocks':'is unlocked', 'detects water':'has water', 'dry':'is dry' }[w] || ('is ' + w); }
+const AW_ST = { armed_away:'armed away', armed_home:'armed home', armed_night:'armed night', disarmed:'disarmed', triggered:'goes off', armed:'armed' };
+function auDesc(blk, x){ const k = x.kind;
+  if (blk === 'when') {
+    if (k === 'device') return [x.entity, `${auName(x.entity)} ${auStateWord(x.entity, x.state)}${auMin(x.for)}`];
+    if (k === 'value') return [x.entity, `${auName(x.entity)} ${x.op} ${x.value}${x.attr === 'current_humidity' || attr(x.entity, 'device_class') === 'humidity' ? '%' : '°'}${auMin(x.for)}`];
+    if (k === 'time') return ['timer', `At ${x.at}`];
+    if (k === 'sun') return ['cloud', `${x.event === 'sunset' ? 'Sunset' : 'Sunrise'}${auSigned(x.offset)}`];
+    if (k === 'scene') return ['scene', `${/^away:/.test(x.entity) ? AW[x.entity.slice(5)].name : auName(x.entity)} runs`];
+    if (k === 'alarm') return ['shield', `Alarm ${AW_ST[x.state] || x.state}`];
+    if (k === 'presence') return ['home', { all_left:'Everyone left', someone_arrived:'Someone came home', left: AU.multi ? auPerson(x.person) + ' left' : 'Phone left home', arrived: AU.multi ? auPerson(x.person) + ' came home' : 'Phone came home' }[x.event] + auMin(x.for)];
+    if (k === 'weather') return ['cloud', x.cond === 'rain' ? 'Rain starts' : x.cond === 'storm' ? 'Storm starts' : `Outside ${x.cond === 'wind' ? 'wind' : ''} ${x.op} ${x.value}${x.cond === 'wind' ? ' km/h' : '°'}`.replace(/\s+/g, ' ')];
+    if (k === 'forecast') return ['cloud', `Rain expected in ${x.hours} h`]; }
+  if (blk === 'if') {
+    if (k === 'time') return ['timer', `${x.after}–${x.before}`];
+    if (k === 'days') return ['timer', DAYS.filter(d => (x.days || []).includes(d[0])).map(d => d[1]).join(', ')];
+    if (k === 'sun') return ['moon', x.when === 'night' ? 'At night' : 'In the day'];
+    if (k === 'device') return [x.entity, `${auName(x.entity)} ${auIsWord(x.entity, x.state)}`];
+    if (k === 'value') return [x.entity, `${auName(x.entity)} ${x.op} ${x.value}°`];
+    if (k === 'alarm') return ['shield', `Alarm is ${AW_ST[x.state] || x.state}`];
+    if (k === 'presence') return ['home', { anyone_home:'Someone is home', nobody_home:'Nobody is home', home: AU.multi ? auPerson(x.person) + ' is home' : 'Phone is home', away: AU.multi ? auPerson(x.person) + ' is away' : 'Phone is away' }[x.who]];
+    if (k === 'weather') return ['cloud', x.cond === 'rain' ? 'It rains' : x.cond === 'dry' ? 'It does not rain' : `Outside ${x.op} ${x.value}°`]; }
+  if (blk === 'then') {
+    if (k === 'scene') return ['scene', `Run ${auName(x.entity)}`];
+    if (k === 'device') { const d = dmn(x.entity || '');
+      const what = d === 'cover' ? (x.do === 'position' ? x.position + ' % open' : x.do === 'open' ? 'Open' : 'Close') : d === 'climate' ? (x.do === 'off' ? 'Off' : `${String(x.do).replace(/_/g, ' ')}${x.temperature ? ' ' + x.temperature + '°' : ''}`) : x.do === 'off' ? 'Off' : 'On' + (x.brightness ? ' ' + x.brightness + ' %' : '');
+      return [x.entity, `${auName(x.entity)} · ${what}`]; }
+    if (k === 'notify') return ['bell', `Notify${AU.multi && Array.isArray(x.to) && x.to.length ? ' ' + x.to.map(auPerson).join(', ') : ''}: “${x.message}”`];
+    if (k === 'wait') return ['timer', `Wait ${x.minutes} min`]; }
+  return ['auto', k]; }
+function auEntIc(id){ const d = dmn(id), dc = attr(id, 'device_class');
+  if (d === 'binary_sensor' || d === 'sensor') return [{ door:'door', window:'door', opening:'door', garage_door:'door', moisture:'drop', smoke:'warn', gas:'warn', temperature:'climate', humidity:'water', motion:'rooms', occupancy:'rooms', presence:'rooms' }[dc] || 'warn', 'var(--text2)'];
+  const t = devType(id), c = TCOL[t.c]; return [t.ic, c ? c[0] : 'var(--text2)']; }
+const auIc = (ic, sz) => { const z = sz || 22; if (S[ic]) { const [n, c] = auEntIc(ic); return svg(n, `width:${z}px;height:${z}px;color:${c};flex:none`); } return svg(ic, `width:${z}px;height:${z}px;color:var(--text2);flex:none`); };
+function auRooms(m){ const ids = [].concat(m.when, m.if || [], m.then).map(x => x.entity).filter(e => e && S[e]);
+  const rs = [...new Set(ids.map(e => { const r = sxRoomOf(e); return r ? r.name : null; }).filter(Boolean))];
+  const d = (m.if || []).find(x => x.kind === 'days'); const days = d ? DAYS.filter(x => d.days.includes(x[0])).map(x => x[1]).join(' ') : 'Every day';
+  return (rs.length ? rs.slice(0, 2).join(' · ') + (rs.length > 2 ? ' +' + (rs.length - 2) : '') + ' · ' : '') + days; }
+function auLines(blk, list){ const lab = { when:'When', if:'If', then:'Then' }[blk], join = { when:'or', if:'and', then:'' }[blk];
+  const shown = list.slice(0, 3); const more = list.length - shown.length;
+  return shown.map((x, i) => { const [ic, t] = auDesc(blk, x); return `<div class="aul${blk === 'then' ? ' th' : ''}"><b>${i ? join : lab}</b>${auIc(ic, 18)}<span>${esc(t)}</span></div>`; }).join('')
+    + (more > 0 ? `<div class="aul"><b></b><span class="s dim">${more} more</span></div>` : ''); }
+function auCard(it){ const m = it.model; const on = it.on;
+  const head = m ? (m.then[0] && m.then[0].entity && S[m.then[0].entity] ? devIcon(m.then[0].entity, 44) : `<span class="dic" style="width:44px;height:44px;color:var(--text2);background:#1A2632">${svg(m.then[0] && m.then[0].kind === 'notify' ? 'bell' : m.then[0] && m.then[0].kind === 'scene' ? 'scene' : 'auto')}</span>`) : `<span class="dic" style="width:44px;height:44px;color:var(--text2);background:#1A2632">${svg('auto')}</span>`;
+  const last = it.last ? 'Last run ' + fmtClock(haAt(Date.parse(it.last))) : 'Not run yet';
+  return `<div class="card aucard${on ? '' : ' off'}" style="gap:10px">
+    <div class="row" style="gap:14px">${head}<div class="col"><div class="e w">${esc(it.name)}</div><div class="s">${esc(m ? auRooms(m) : 'Changed in Home Assistant')}</div></div>
+      <button class="sw${on ? ' on' : ''}" data-aupause="${it.id}" data-on="${on ? 0 : 1}" aria-label="${on ? 'Pause' : 'Resume'} automation"><i></i></button></div>
+    <div style="flex:1;min-height:0;overflow:hidden;display:flex;flex-direction:column;gap:4px;justify-content:center">${m ? auLines('when', m.when) + auLines('if', m.if || []) + auLines('then', m.then) : '<div class="s dim" style="white-space:normal;line-height:1.6">This automation was changed in Home Assistant. Here it can only be paused.</div>'}</div>
+    <div class="row" style="gap:10px"><div class="s" style="flex:1">${on ? esc(last) : 'Paused'}</div>${m && !it.readonly ? `<button class="btn ghost f" data-auedit="${it.id}" style="gap:8px">${svg('edit')}Edit</button>` : ''}</div></div>`; }
+const AU_TPL = [
+  { name:'Curtains at sunset', ic:'curtains', when:[{ kind:'sun', event:'sunset', offset:-15 }], if:[], then:[{ kind:'device', entity:'', do:'close' }] },
+  { name:'Dry the air', ic:'water', when:[{ kind:'value', entity:'', op:'above', value:65, for:10 }], if:[], then:[{ kind:'device', entity:'', do:'dry' }] },
+  { name:'AC off · window open', ic:'snow', when:[{ kind:'device', entity:'', state:'on', for:2 }], if:[], then:[{ kind:'device', entity:'', do:'off' }] },
+  { name:'Rain · windows open', ic:'cloud', when:[{ kind:'forecast', hours:1 }], if:[{ kind:'device', entity:'', state:'on' }], then:[{ kind:'notify', message:'Rain soon — a window is open' }] },
+];
 function viewAutomations(){
-  return `<div class="vw"><div class="card" style="flex:1;align-items:center;justify-content:center;text-align:center;gap:14px">${svg('auto', 'width:48px;height:48px;color:var(--text2)')}
-    <div style="font-size:30px;font-weight:300;letter-spacing:-.02em">Automations</div><div class="s" style="font-size:14px;max-width:520px;line-height:1.6">Your own automations — when the temperature, a scene, a camera or a door does something, do this. Coming in a future version.</div></div></div>`;
+  loadAuto();
+  if (!AU.list) return '<div class="vw"><div class="empty">Loading…</div></div>';
+  const warn = AU.yaml ? '' : '<div class="card" style="flex:none;border-color:var(--amber)"><div class="s amber" style="white-space:normal;line-height:1.6">Home Assistant has no automations.yaml in its configuration — ask your installer.</div></div>';
+  if (!AU.list.length) return `<div class="vw">${warn}<div class="card" style="flex:1;align-items:center;justify-content:center;text-align:center;gap:14px">${svg('auto', 'width:48px;height:48px;color:var(--text2)')}
+    <div style="font-size:30px;font-weight:300;letter-spacing:-.02em">Automations</div><div style="font-size:16px;color:var(--text2)">When something happens, your home reacts.</div>
+    <button class="btn f sel" data-aunew="1" style="flex:none;gap:8px">${svg('plus')}New automation</button>
+    <div class="row" style="gap:10px;flex-wrap:wrap;justify-content:center;max-width:900px">${AU_TPL.map((t, i) => `<button class="btn f" data-autpl="${i}" style="flex:none;gap:8px">${svg(t.ic, 'width:18px;height:18px')}${esc(t.name)}</button>`).join('')}</div></div></div>`;
+  const { items, pager } = paged('auto', AU.list.map(auCard), 4);
+  return `<div class="vw">${warn}<div class="bar"><button class="btn f sel" data-aunew="1" style="gap:8px">${svg('plus')}New automation</button><div class="sp"></div>${pager}</div>
+    <div class="grid" style="grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:repeat(2,minmax(0,1fr))">${items.join('')}</div></div>`;
 }
+
+/* ---- editor ---- */
+const AU_CATS = {
+  when: [['device', 'Devices', 'door', 'Open, closed, on, off, motion, water'], ['value', 'Temperature, humidity', 'climate', 'Above or below'], ['time', 'Time', 'timer', 'At a time of day'], ['sun', 'Sun', 'cloud', 'Sunrise, sunset'],
+    ['scene', 'Scene', 'scene', 'When a scene runs'], ['alarm', 'Alarm', 'shield', 'Armed, disarmed, goes off'], ['presence', 'Presence', 'home', 'Came home, left'], ['weather', 'Weather', 'cloud', 'Rain, storm, temperature'], ['forecast', 'Forecast', 'cloud', 'Rain expected']],
+  if: [['time', 'Time window', 'timer', 'From – till'], ['days', 'Days', 'timer', 'Days of the week'], ['sun', 'Day or night', 'moon', 'Sun up or down'], ['device', 'Devices', 'door', 'Is open, is on'],
+    ['value', 'Temperature, humidity', 'climate', 'Above or below'], ['alarm', 'Alarm', 'shield', 'Armed or disarmed'], ['presence', 'Presence', 'home', 'Who is home'], ['weather', 'Weather', 'cloud', 'Rain or dry']],
+  then: [['scene', 'Scene', 'scene', 'Run a scene'], ['device', 'Device', 'bulb', 'Lights, climate, curtains'], ['notify', 'Notify', 'bell', 'Message to the phone'], ['wait', 'Wait', 'timer', 'Minutes before the next step']],
+};
+const AU_DEF = {
+  when: { device:{ state:'on', for:0 }, value:{ op:'above', value:26, for:0 }, time:{ at:'07:00' }, sun:{ event:'sunset', offset:0 }, scene:{}, alarm:{ state:'armed_away' }, presence:{ event:'left', for:0 }, weather:{ cond:'rain', op:'above', value:30 }, forecast:{ hours:1 } },
+  if: { time:{ after:'08:00', before:'22:00' }, days:{ days:['mon', 'tue', 'wed', 'thu', 'fri'] }, sun:{ when:'night' }, device:{ state:'on' }, value:{ op:'above', value:26 }, alarm:{ state:'armed' }, presence:{ who:'home' }, weather:{ cond:'rain', op:'above', value:30 } },
+  then: { scene:{}, device:{}, notify:{ message:'', to:'all' }, wait:{ minutes:5 } },
+};
+function auOpen(it, tpl){ const m = it ? it.model : (tpl ? JSON.parse(JSON.stringify(tpl)) : { name:'', when:[], if:[], then:[] });
+  AE2 = { id: it ? it.id : null, name: m.name || '', when: (m.when || []).slice(), if: (m.if || []).slice(), then: (m.then || []).slice(), pick: null, err: '', busy: false, confirm: false };
+  if (tpl) { const firstEmpty = ['when', 'if', 'then'].map(b => [b, AE2[b].findIndex(x => 'entity' in x && !x.entity)]).find(([, i]) => i >= 0);
+    if (firstEmpty) AE2.pick = { blk: firstEmpty[0], idx: firstEmpty[1], f: Object.assign({}, AE2[firstEmpty[0]][firstEmpty[1]]) }; }
+  ovKind = 'autoed'; auPaint(); }
+const auChip = (on, attrs, label) => `<button class="sxchip${on ? ' sel' : ''}" ${attrs}>${label}</button>`;
+const auStep = (f, txt) => `<button class="btn sq" data-aust="${f}" data-d="-1" aria-label="Less">${svg('minus')}</button><div class="sxval" style="min-width:120px">${esc(txt)}</div><button class="btn sq" data-aust="${f}" data-d="1" aria-label="More">${svg('plus')}</button>`;
+function auDevList(ids, cur){ if (!ids.length) return '<div class="s" style="white-space:normal;line-height:1.6">No devices yet. Your installer chooses them with the label Automation.</div>';
+  const groups = {}; ids.forEach(id => { const r = sxRoomOf(id); const k = r ? r.name : 'Other'; (groups[k] = groups[k] || []).push(id); });
+  return Object.keys(groups).map(g => `<div class="sxrow"><span class="lbl">${esc(g)}</span>${groups[g].map(id => auChip(cur === id, `data-auf="entity" data-v="${id}"`, `${auIc(id, 18)}${esc(auName(id))}`)).join('')}</div>`).join(''); }
+function auForm(){ const P = AE2.pick, f = P.f, blk = P.blk, k = f.kind; const rows = [];
+  const row = (lbl, inner) => rows.push(`<div class="sxrow"><span class="lbl">${lbl}</span>${inner}</div>`);
+  const choice = (field, opts) => opts.map(([v, t]) => auChip(String(f[field]) === String(v), `data-auf="${field}" data-v="${v}"`, esc(t))).join('');
+  const forRow = () => row('For', auStep('for', f.for ? f.for + ' min' : 'At once'));
+  if (k === 'device') {
+    const ids = auEnts(blk === 'then' ? AU_ACT_DOM : AU_TRIG_DOM);
+    rows.push(`<div class="sxblk">${auDevList(ids, f.entity)}</div>`);
+    if (f.entity) { const d = dmn(f.entity);
+      if (blk === 'then') {
+        if (d === 'light') { row('Do', choice('do', [['on', 'On'], ['off', 'Off']])); if (f.do === 'on') row('Brightness', auStep('brightness', f.brightness ? f.brightness + ' %' : 'As it was')); }
+        else if (d === 'cover') { row('Do', choice('do', [['open', 'Open'], ['close', 'Close'], ['position', 'Position']])); if (f.do === 'position') row('Open', auStep('position', (f.position || 0) + ' %')); }
+        else if (d === 'climate') { const modes = (attr(f.entity, 'hvac_modes') || []).filter(m => m !== 'off'); row('Do', choice('do', modes.map(m => [m, m.replace(/_/g, ' ')]).concat([['off', 'Off']]))); if (f.do && f.do !== 'off') row('Set point', auStep('temperature', f.temperature ? f.temperature + '°' : 'As it is')); }
+        else row('Do', choice('do', [['on', 'On'], ['off', 'Off']]));
+      } else {
+        const opts = d === 'cover' ? [['open', 'Open'], ['closed', 'Closed']] : d === 'lock' ? [['locked', 'Locked'], ['unlocked', 'Unlocked']] : d === 'media_player' ? [['playing', 'Playing'], ['off', 'Off']] : [['on', blk === 'if' ? auIsWord(f.entity, 'on') : auStateWord(f.entity, 'on')], ['off', blk === 'if' ? auIsWord(f.entity, 'off') : auStateWord(f.entity, 'off')]];
+        row('When it', choice('state', opts)); if (blk === 'when') forRow(); } } }
+  else if (k === 'value') { rows.push(`<div class="sxblk">${auDevList(auEnts(['sensor', 'climate'], true), f.entity)}</div>`);
+    if (f.entity && dmn(f.entity) === 'climate') row('Reading', choice('attr', [['current_temperature', 'Temperature'], ['current_humidity', 'Humidity']]));
+    row('Is', choice('op', [['above', 'Above'], ['below', 'Below']]) + auStep('value', f.value + (f.attr === 'current_humidity' || attr(f.entity, 'device_class') === 'humidity' ? ' %' : '°')));
+    if (blk === 'when') forRow(); }
+  else if (k === 'time' && blk === 'when') row('At', auStep('at', f.at));
+  else if (k === 'time') { row('From', auStep('after', f.after)); row('Till', auStep('before', f.before)); }
+  else if (k === 'days') row('Days', DAYS.map(([d, n]) => auChip((f.days || []).includes(d), `data-auday="${d}"`, n)).join(''));
+  else if (k === 'sun' && blk === 'when') { row('When', choice('event', [['sunrise', 'Sunrise'], ['sunset', 'Sunset']])); row('Shift', auStep('offset', f.offset ? auSigned(f.offset).trim() : 'Exactly')); }
+  else if (k === 'sun') row('When', choice('when', [['day', 'In the day'], ['night', 'At night']]));
+  else if (k === 'scene') { const sc = avail(M.g.scenes).concat(blk === 'when' && bigPanel() && AWAY ? ['im_away', 'long_term'].filter(m => AWAY[m].exists).map(m => 'away:' + m) : []);
+    rows.push(`<div class="sxblk"><div class="sxroom">${sc.map(id => auChip(f.entity === id, `data-auf="entity" data-v="${id}"`, `${svg('scene', 'width:18px;height:18px')}${esc(/^away:/.test(id) ? AW[id.slice(5)].name : NM(id))}`)).join('') || '<div class="s">No scenes</div>'}</div></div>`); }
+  else if (k === 'alarm') { if (!auAlarm()) rows.push('<div class="s">No alarm in this home</div>'); else { f.entity = auAlarm();
+    row('Alarm', blk === 'when' ? choice('state', [['armed_away', 'Armed away'], ['armed_home', 'Armed home'], ['disarmed', 'Disarmed'], ['triggered', 'Goes off']]) : choice('state', [['armed', 'Armed'], ['disarmed', 'Disarmed']])); } }
+  else if (k === 'presence') {
+    if (blk === 'when') row('When', AU.multi ? choice('event', [['all_left', 'Everyone left'], ['someone_arrived', 'Someone came'], ['left', 'A person left'], ['arrived', 'A person came']]) : choice('event', [['left', 'Phone left home'], ['arrived', 'Phone came home']]));
+    else row('If', AU.multi ? choice('who', [['anyone_home', 'Someone is home'], ['nobody_home', 'Nobody is home'], ['home', 'A person is home'], ['away', 'A person is away']]) : choice('who', [['home', 'Phone is home'], ['away', 'Phone is away']]));
+    if (AU.multi && ['left', 'arrived', 'home', 'away'].includes(blk === 'when' ? f.event : f.who)) row('Who', AU.people.map(p => auChip(f.person === p.id, `data-auf="person" data-v="${p.id}"`, esc(p.name))).join('') || '<span class="s">No people</span>');
+    if (blk === 'when' && f.event !== 'arrived' && f.event !== 'someone_arrived') forRow(); }
+  else if (k === 'weather') { if (!AU.weather) rows.push('<div class="s">No weather in this home</div>');
+    row('When', blk === 'when' ? choice('cond', [['rain', 'Rain starts'], ['storm', 'Storm starts'], ['temp', 'Temperature'], ['wind', 'Wind']]) : choice('cond', [['rain', 'It rains'], ['dry', 'It does not rain'], ['temp', 'Temperature']]));
+    if (f.cond === 'temp' || f.cond === 'wind') row('Is', choice('op', [['above', 'Above'], ['below', 'Below']]) + auStep('value', f.value + (f.cond === 'wind' ? ' km/h' : '°'))); }
+  else if (k === 'forecast') { if (!AU.weather) rows.push('<div class="s">No weather in this home</div>'); row('Rain in', auStep('hours', f.hours + ' h')); }
+  else if (k === 'notify') { rows.push(`<div class="sxrow"><span class="lbl">Message</span><input id="aumsg" class="sxin" maxlength="200" value="${esc(f.message || '')}" placeholder="A window is open and rain is coming"></div>`);
+    if (AU.multi) row('To', auChip(f.to === 'all' || !f.to || !f.to.length, 'data-auto="all"', 'Everyone') + AU.people.map(p => auChip(Array.isArray(f.to) && f.to.includes(p.id), `data-auto="${p.id}"`, esc(p.name))).join(''));
+    else rows.push('<div class="s" style="white-space:normal">Goes to the phone of this home</div>'); }
+  else if (k === 'wait') row('Wait', auStep('minutes', f.minutes + ' min'));
+  return rows.join(''); }
+function auPaint(){ const E = AE2; if (!E) return;
+  if (E.pick && !E.pick.f) { const blk = E.pick.blk;
+    openOv(`<div class="dlg wide" style="gap:14px"><div class="row"><div style="font-size:26px;font-weight:300">${{ when:'Add a trigger', if:'Add a condition', then:'Add an action' }[blk]}</div><div class="sp"></div><button class="btn sq" data-auback="1" aria-label="Back">${svg('x')}</button></div>
+      <div class="sxbody"><div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px">${AU_CATS[blk].map(([k, n, ic, sub]) => `<button class="btn" data-aucat="${k}" style="height:auto;min-height:84px;flex-direction:column;align-items:flex-start;gap:6px;padding:14px;text-transform:none;letter-spacing:0;font:500 16px var(--sans);white-space:normal;text-align:left">${svg(ic)}<span>${n}</span><span class="s" style="font-size:11px">${sub}</span></button>`).join('')}</div></div></div>`, 'autoed');
+    return; }
+  if (E.pick) { const P = E.pick, cat = AU_CATS[P.blk].find(c => c[0] === P.f.kind);
+    openOv(`<div class="dlg wide" style="gap:14px"><div class="row" style="gap:12px">${svg(cat[2], 'color:var(--text2)')}<div style="font-size:26px;font-weight:300">${cat[1]}</div><div class="sp"></div><button class="btn sq" data-auback="1" aria-label="Back">${svg('x')}</button></div>
+      <div class="sxbody">${auForm()}</div>${E.err ? `<div class="sxerr">${esc(E.err)}</div>` : ''}
+      <div class="row" style="gap:10px">${P.idx != null ? `<button class="btn f" data-audelit="1" style="color:#F0AFA3">${svg('x')}Remove</button>` : ''}<div class="sp"></div><button class="btn f" data-auback="1">Cancel</button><button class="btn f sel" data-auok="1">${P.idx != null ? 'Done' : 'Add'}</button></div></div>`, 'autoed');
+    return; }
+  const blk = (b, lab, join, add) => `<div class="sxblk"><div class="row"><div class="e" style="color:var(--cool)">${lab}</div><span class="s dim" style="margin-left:8px">${join}</span></div>
+    ${E[b].map((x, i) => { const [ic, t] = auDesc(b, x); return `<button class="btn" data-auit="${b}:${i}" style="justify-content:flex-start;gap:12px;text-transform:none;letter-spacing:0;font:400 16px var(--sans);flex:none">${auIc(ic, 22)}<span style="flex:1;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(t)}</span>${svg('edit', 'width:18px;height:18px;color:var(--text3)')}</button>`; }).join('')}
+    <button class="btn" data-auadd="${b}" style="flex:none;justify-content:flex-start;gap:10px;border-style:dashed;color:var(--mint)">${svg('plus')}${add}</button></div>`;
+  const del = !E.id ? '' : E.confirm ? `<button class="btn danger f" data-audelok="1">Delete “${esc(E.name)}”?</button><button class="btn f" data-audelno="1">Keep</button>` : `<button class="btn f" data-audel="1" style="color:#F0AFA3">${svg('x')}Delete</button>`;
+  openOv(`<div class="dlg wide" style="gap:14px"><div class="row" style="gap:10px"><input id="auname" class="sxin" maxlength="40" placeholder="Name, e.g. Curtains at sunset" value="${esc(E.name)}"><button class="btn sq" data-auclose="1" aria-label="Close">${svg('x')}</button></div>
+    <div class="sxbody">${blk('when', 'When', '· any of these', 'Add trigger')}${blk('if', 'If', '· all of these', 'Add condition')}${blk('then', 'Then', '· in this order', 'Add action')}</div>
+    ${E.err ? `<div class="sxerr">${esc(E.err)}</div>` : ''}
+    <div class="row" style="gap:10px;flex-wrap:wrap">${del}<div class="sp"></div><button class="btn f" data-auclose="1">Cancel</button><button class="btn f sel" data-ausave="1" ${E.busy ? 'disabled' : ''}>${E.busy ? 'Saving…' : 'Save'}</button></div></div>`, 'autoed'); }
+const AU_STEP = {
+  for:(v, d) => Math.max(0, [0, 1, 2, 5, 10, 15, 30, 60, 120][Math.max(0, Math.min(8, [0, 1, 2, 5, 10, 15, 30, 60, 120].indexOf(v || 0) + d))]),
+  value:(v, d) => Math.round((Number(v) || 0) + d), offset:(v, d) => Math.max(-120, Math.min(120, (v || 0) + d * 15)),
+  brightness:(v, d) => Math.max(0, Math.min(100, (v || 0) + d * 10)), position:(v, d) => Math.max(0, Math.min(100, (v || 0) + d * 10)),
+  hours:(v, d) => Math.max(1, Math.min(12, (v || 1) + d)), minutes:(v, d) => Math.max(1, Math.min(240, (v || 5) + d * (v >= 30 ? 15 : 5))),
+};
+const auClock = (t, d) => { const [h, m] = String(t || '00:00').split(':').map(Number); let x = (h * 60 + m + d * 15 + 1440) % 1440; return String(Math.floor(x / 60)).padStart(2, '0') + ':' + String(x % 60).padStart(2, '0'); };
+function auStepVal(field, d){ const f = AE2.pick.f;
+  if (field === 'at' || field === 'after' || field === 'before') f[field] = auClock(f[field], d);
+  else if (field === 'temperature') { const lo = attr(f.entity, 'min_temp') || 16, hi = attr(f.entity, 'max_temp') || 30, st = attr(f.entity, 'target_temp_step') || 0.5; f.temperature = f.temperature ? Math.max(lo, Math.min(hi, +(f.temperature + d * st).toFixed(1))) : (attr(f.entity, 'temperature') || 22); }
+  else if (AU_STEP[field]) f[field] = AU_STEP[field](f[field], d); }
+function auCheck(blk, f){ if ('entity' in AU_DEF[blk][f.kind] || ['device', 'value', 'scene'].includes(f.kind)) { if (!f.entity) return 'Choose a device'; }
+  if (blk === 'then' && f.kind === 'device' && !f.do) return 'Choose what to do';
+  if (f.kind === 'notify' && !String(f.message || '').trim()) return 'Type a message';
+  if (AU.multi && f.kind === 'presence' && ['left', 'arrived', 'home', 'away'].includes(blk === 'when' ? f.event : f.who) && !f.person) return 'Choose a person';
+  if (f.kind === 'days' && !(f.days || []).length) return 'Choose the days';
+  if (f.kind === 'alarm' && !auAlarm()) return 'No alarm in this home';
+  if ((f.kind === 'weather' || f.kind === 'forecast') && !AU.weather) return 'No weather in this home';
+  return ''; }
+async function auSave(){ const E = AE2; const inp = $('auname'); if (inp) E.name = inp.value.trim();
+  if (!E.name) { E.err = 'Type a name'; auPaint(); return; } if (!E.when.length) { E.err = 'Add at least one trigger'; auPaint(); return; } if (!E.then.length) { E.err = 'Add at least one action'; auPaint(); return; }
+  E.busy = true; E.err = ''; auPaint();
+  try { await send({ type: 'ssv_dashboard/auto/save', auto: E.id, model: { name: E.name, when: E.when, if: E.if, then: E.then } }); AE2 = null; closeOv(); toast('Automation saved'); await loadAuto(true); }
+  catch (e) { E.busy = false; E.err = sxErr(e); auPaint(); } }
+stage.addEventListener('click', (e) => { const el = e.target.closest('button'); if (!el) return; const d = el.dataset;
+  if (d.aunew) { auOpen(null); return; }
+  if (d.autpl != null) { auOpen(null, AU_TPL[+d.autpl]); return; }
+  if (d.auedit) { const it = (AU.list || []).find(x => x.id === d.auedit); if (it && it.model) auOpen(it); return; }
+  if (d.aupause) { const on = d.on === '1'; send({ type: 'ssv_dashboard/auto/pause', auto: d.aupause, on }).then(() => { const it = AU.list.find(x => x.id === d.aupause); if (it) it.on = on; render(); }).catch(() => toast('Not done')); return; }
+  const E = AE2; if (!E || ovKind !== 'autoed') return;
+  const nm = $('auname'); if (nm) E.name = nm.value; const msg = $('aumsg'); if (msg && E.pick && E.pick.f) E.pick.f.message = msg.value;
+  if (d.auclose) { AE2 = null; closeOv(); return; }
+  if (d.auadd) { E.pick = { blk: d.auadd, idx: null, f: null }; E.err = ''; auPaint(); return; }
+  if (d.auit) { const [b, i] = d.auit.split(':'); E.pick = { blk: b, idx: +i, f: Object.assign({}, E[b][+i]) }; E.err = ''; auPaint(); return; }
+  if (d.aucat) { E.pick.f = Object.assign({ kind: d.aucat }, JSON.parse(JSON.stringify(AU_DEF[E.pick.blk][d.aucat]))); auPaint(); return; }
+  if (d.auback) { if (E.pick && E.pick.f && E.pick.idx == null) E.pick.f = null; else E.pick = null; E.err = ''; auPaint(); return; }
+  if (d.auf) { const f = E.pick.f; let v = d.v; if (d.auf === 'entity' && f.entity !== v) { delete f.do; delete f.temperature; if (f.kind === 'value') f.attr = dmn(v) === 'climate' ? 'current_temperature' : undefined; } f[d.auf] = v; auPaint(); return; }
+  if (d.auday) { const f = E.pick.f; f.days = (f.days || []).includes(d.auday) ? f.days.filter(x => x !== d.auday) : (f.days || []).concat([d.auday]); auPaint(); return; }
+  if (d.auto) { const f = E.pick.f; if (d.auto === 'all') f.to = 'all'; else { const cur = Array.isArray(f.to) ? f.to : []; f.to = cur.includes(d.auto) ? cur.filter(x => x !== d.auto) : cur.concat([d.auto]); if (!f.to.length) f.to = 'all'; } auPaint(); return; }
+  if (d.aust) { auStepVal(d.aust, +d.d); auPaint(); return; }
+  if (d.auok) { const P = E.pick, err = auCheck(P.blk, P.f); if (err) { E.err = err; auPaint(); return; }
+    const f = Object.assign({}, P.f); Object.keys(f).forEach(k => { if (f[k] === undefined || f[k] === '') delete f[k]; });
+    if (P.idx != null) E[P.blk][P.idx] = f; else E[P.blk].push(f); E.pick = null; E.err = ''; auPaint(); return; }
+  if (d.audelit) { E[E.pick.blk].splice(E.pick.idx, 1); E.pick = null; auPaint(); return; }
+  if (d.ausave) { auSave(); return; }
+  if (d.audel) { E.confirm = true; auPaint(); return; }
+  if (d.audelno) { E.confirm = false; auPaint(); return; }
+  if (d.audelok) { send({ type: 'ssv_dashboard/auto/delete', auto: E.id }).then(() => { AE2 = null; closeOv(); toast('Automation deleted'); loadAuto(true); }).catch(er => { E.err = sxErr(er); E.confirm = false; auPaint(); }); return; }
+});
+(function(){ const st = document.createElement('style'); st.textContent = `
+.aul{display:grid;grid-template-columns:52px 22px minmax(0,1fr);gap:8px;align-items:center;font-size:15px;color:var(--text)}
+.aul b{font:500 11px var(--mono);letter-spacing:.12em;text-transform:uppercase;color:var(--text3)}
+.aul span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.aul.th span{color:var(--mint)}.aucard.off .aul span,.aucard.off .aul.th span{color:var(--text3)}
+`; document.head.appendChild(st); })();
+
 /* 1.8.0: Services — what can be added: a line of description, DEMO (how it looks, demo data) and REQUEST (a Telegram message to the installer) */
 const SVC = [
   { id:'voice', ic:'mic', n:'Voice control', d:'Control lights, climate and scenes by voice.', long:'Say what you want and the home does it: lights, climate, curtains and scenes.', where:'No screen · works by voice', has:() => false },

@@ -3,7 +3,10 @@
     "step": {
       "user": {
         "title": "SSV Dashboard",
-        "description": "Добавляет дашборды настенных панелей, комнатных панелей, телефона и планшета. После этого откройте **SSV Dashboard** в боковом меню, чтобы создать дашборды."
+        "description": "Добавляет дашборды настенных панелей, комнатных панелей, телефона и планшета. После этого откройте **SSV Dashboard** в боковом меню, чтобы создать дашборды.",
+        "data": {
+          "accounts": "Телефоны (Automations: кому Notify, кто пришёл или ушёл)"
+        }
       }
     },
     "abort": {
@@ -18,7 +21,8 @@
           "timer_actions": "Выключать тёплые стены и воду, когда заканчивается таймер",
           "notify_service": "Присылать новости об обновлении в (сервис notify, например notify.mobile_app_phone)",
           "telegram_token": "Services → Request: токен Telegram-бота",
-          "telegram_chat_id": "Services → Request: chat ID в Telegram (кому приходят запросы)"
+          "telegram_chat_id": "Services → Request: chat ID в Telegram (кому приходят запросы)",
+          "accounts": "Телефоны (Automations: кому Notify, кто пришёл или ушёл)"
         }
       }
     }

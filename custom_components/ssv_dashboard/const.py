@@ -49,6 +49,7 @@ LABELS: dict[str, tuple[str, str]] = {
     "valve": ("Valve", "mdi:valve"),
     "water_meter": ("Water Meter", "mdi:water-pump"),
     "schedule": ("Schedule", "mdi:calendar-clock"),
+    "automation": ("Automation", "mdi:robot-outline"),
     "cctv": ("CCTV", "mdi:cctv"),
     "alarm": ("Alarm", "mdi:shield-home"),
     "critical": ("Critical", "mdi:alert"),
@@ -64,7 +65,7 @@ LABEL_GROUP_COLOR: dict[str, tuple[str, tuple[str, ...]]] = {
     "curtains": ("purple", ("curtain", "net", "blackout", "roller", "shutter", "left", "right", "both_side")),
     "scenes":   ("green", ("scene", "scene_device", "user_scene", "away", "long_term")),
     "water":    ("blue", ("water", "hot_water", "recirculation", "valve", "water_meter")),
-    "schedule": ("indigo", ("schedule",)),
+    "schedule": ("indigo", ("schedule", "automation")),
     "security": ("red", ("cctv", "alarm", "critical", "doorbell")),
     "service":  ("brown", ("home", "no_panel")),
 }
@@ -104,6 +105,7 @@ LABEL_USE: dict[str, str] = {
     "valve": "Water function: main valves",
     "water_meter": "Water function: meters",
     "schedule": "Devices offered on the Schedule tab",
+    "automation": "Devices offered in the automation editor (Automations tab): as a trigger, a condition or an action",
     "cctv": "Cameras on the Cameras tab",
     "alarm": "Alarm panel on the Security tab",
     "critical": "Leak / smoke / gas sensors: alert on every panel",
@@ -137,3 +139,8 @@ CONF_NOTIFY = "notify_service"
 # 1.8.0: Services → Request sends a Telegram message to the installer
 CONF_TG_TOKEN = "telegram_token"
 CONF_TG_CHAT = "telegram_chat_id"
+# 1.9.0: one shared phone account or one account per person (Notify recipients, presence triggers)
+CONF_ACCOUNTS = "accounts"
+ACCOUNTS_SINGLE = "single"
+ACCOUNTS_MULTI = "multi"
+AUTO_LABEL = "automation"

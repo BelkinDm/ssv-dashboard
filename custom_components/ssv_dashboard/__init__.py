@@ -7,6 +7,7 @@ What this integration does:
   * runs the Color cycle of RGB / RGBW lights (one cycle, every light in it the same colour);
   * runs the I'm away and Long Term away scenes of the 10″ panels (labels Away and Long Term);
   * sends a Telegram message to the installer when a client taps Request on the Services tab;
+  * lets the people in the house make their own automations (WHEN / IF / THEN) from devices labelled Automation;
   * shows floor heating on a relay (valve) and makes a Home Assistant thermostat from relay + room sensor;
   * makes the run timers chosen on the SSV Dashboard page and turns heated walls,
     floor heating, hot water and recirculation off when their timer ends;
@@ -33,6 +34,7 @@ from homeassistant.loader import async_get_integration
 from .cycle import ColorCycle, async_register_ws as async_register_cycle_ws
 from .away import AwayManager, async_register_ws as async_register_away_ws
 from .svc_requests import async_register_ws as async_register_services_ws
+from .automations import async_register_ws as async_register_auto_ws, yaml_ok as automations_yaml_ok
 from .const import CONF_NOTIFY, CONF_TIMER_ACTIONS, DOMAIN, LABELS, NAME, SETUP_PANEL, STATIC_URL
 from .http import async_register_files, local_served
 from .labels import ensure_base_labels
@@ -60,6 +62,7 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
     async_register_away_ws(hass)
     async_register_cycle_ws(hass)
     async_register_services_ws(hass)   # 1.8.0: Services → Request (Telegram)
+    async_register_auto_ws(hass)   # 1.9.0: Automations tab
     return True
 
 
@@ -155,9 +158,11 @@ async def _checks(hass: HomeAssistant) -> list[dict]:
     comps = hass.config.components
     has_dom = lambda d: any(True for _ in hass.states.async_entity_ids(d))  # noqa: E731
     scene_ok = await hass.async_add_executor_job(_scene_include, hass.config.path("configuration.yaml"))
+    auto_ok = await hass.async_add_executor_job(automations_yaml_ok, hass.config.path("configuration.yaml"))
     return [
         {"key": "hacs", "name": "HACS", "for": "Installing and updating SSV Dashboard", "ok": "hacs" in comps, "need": "required"},
         {"key": "scene_yaml", "name": "scene: !include scenes.yaml", "for": "User scenes", "ok": scene_ok, "need": "required"},
+        {"key": "automation_yaml", "name": "automation: !include automations.yaml", "for": "Automations tab", "ok": auto_ok, "need": "tab"},
         {"key": "timer", "name": "Timer", "for": "Run buttons", "ok": "timer" in comps, "need": "required"},
         {"key": "recorder", "name": "Recorder", "for": "Water: today and 7 days", "ok": "recorder" in comps, "need": "required"},
         {"key": "weather", "name": "Weather (Met.no or other)", "for": "Weather in the header", "ok": has_dom("weather"), "need": "recommended"},
