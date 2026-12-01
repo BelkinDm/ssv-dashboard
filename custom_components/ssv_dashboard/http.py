@@ -19,13 +19,13 @@ from aiohttp import web
 from homeassistant.components.http import HomeAssistantView
 from homeassistant.core import HomeAssistant
 
-from .const import LOADER_DIR, STATIC_FILES, STATIC_URL
+from .const import DEMO_IMAGES, LOADER_DIR, STATIC_FILES, STATIC_URL
 
 _LOGGER = logging.getLogger(__name__)
 
 WWW = Path(__file__).parent / "www"
 _BUILD_RE = re.compile(r"const BUILD = '[^']*';")
-_TYPES = {".html": "text/html", ".js": "text/javascript"}
+_TYPES = {".html": "text/html", ".js": "text/javascript", ".jpg": "image/jpeg"}
 # 1 x 1 transparent PNG: the start file on a tablet loads it as a picture to see that SSV Dashboard is up
 _PING = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=")
 
@@ -41,6 +41,9 @@ def _load(version: str) -> dict[str, tuple[bytes, str, str]]:
         body = text.encode("utf-8")
         etag = '"' + hashlib.sha1(body).hexdigest()[:16] + '"'
         out[name] = (body, _TYPES[Path(name).suffix], etag)
+    for name in DEMO_IMAGES:
+        body = (WWW / name).read_bytes()
+        out[name] = (body, _TYPES[Path(name).suffix], '"' + hashlib.sha1(body).hexdigest()[:16] + '"')
     return out
 
 
@@ -64,6 +67,8 @@ class SSVFilesView(HomeAssistantView):
         headers = {"Cache-Control": "no-cache", "ETag": etag}
         if request.headers.get("If-None-Match") == etag:
             return web.Response(status=304, headers=headers)
+        if not ctype.startswith("text/"):
+            return web.Response(body=body, content_type=ctype, headers=headers)
         return web.Response(body=body, content_type=ctype, charset="utf-8", headers=headers)
 
 

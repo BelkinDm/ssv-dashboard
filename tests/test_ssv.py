@@ -664,3 +664,40 @@ async def test_color_cycle(hass, hass_ws_client):
     await ws.send_json({"id": 3, "type": f"{DOMAIN}/cycle/stop", "entity_id": ["light.pool"]})
     assert (await ws.receive_json())["result"]["lights"] == []
     assert c._timer is None
+
+
+async def test_services_demo_and_telegram_request(hass, hass_ws_client, hass_client_no_auth, aioclient_mock):
+    """1.8.0: demo pictures are served; Request sends one Telegram message a day per service."""
+    entry = await _setup(hass)
+    client = await hass_client_no_auth()
+    r = await client.get("/ssv_dashboard/demo_curtains.jpg")
+    assert r.status == 200 and r.content_type == "image/jpeg"
+    body = await (await client.get("/ssv_dashboard/panel.html")).text()
+    assert "ssv_dashboard/services/request" in body and "data-svcdemo" in body and "data-sinfo" in body
+
+    ws = await hass_ws_client(hass)
+    await ws.send_json({"id": 1, "type": f"{DOMAIN}/services/get"})
+    msg = await ws.receive_json()
+    assert msg["success"] and msg["result"] == {"requested": {}, "telegram": False}
+
+    # not set up yet → an error the panel turns into "Couldn't send"
+    await ws.send_json({"id": 2, "type": f"{DOMAIN}/services/request", "service": "cctv", "name": "CCTV", "panel": "Living"})
+    msg = await ws.receive_json()
+    assert not msg["success"] and msg["error"]["code"] == "not_configured"
+
+    hass.config_entries.async_update_entry(entry, options={**entry.options, "telegram_token": "123:abc", "telegram_chat_id": "42"})
+    await hass.async_block_till_done()
+    aioclient_mock.post("https://api.telegram.org/bot123:abc/sendMessage", json={"ok": True})
+    ws = await hass_ws_client(hass)
+    await ws.send_json({"id": 3, "type": f"{DOMAIN}/services/request", "service": "cctv", "name": "CCTV", "panel": "Living"})
+    msg = await ws.receive_json()
+    assert msg["success"] and "cctv" in msg["result"]["requested"]
+    assert aioclient_mock.call_count == 1
+    sent = aioclient_mock.mock_calls[0][2]
+    assert sent["chat_id"] == "42" and "Service: CCTV" in sent["text"] and "From: Living" in sent["text"]
+
+    # the same service again the same day: no second message
+    await ws.send_json({"id": 4, "type": f"{DOMAIN}/services/request", "service": "cctv", "name": "CCTV"})
+    msg = await ws.receive_json()
+    assert msg["success"] and msg["result"]["again"] is True
+    assert aioclient_mock.call_count == 1

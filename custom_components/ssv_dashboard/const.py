@@ -7,6 +7,8 @@ NAME = "SSV Dashboard"
 # Files served from custom_components/ssv_dashboard/www at /ssv_dashboard/<file>
 STATIC_URL = "/ssv_dashboard"
 STATIC_FILES = ("panel.html", "room.html", "phone.html", "setup.js", "loader.html", "start.html")
+# 1.8.0: pictures for Services → Demo (screens of the Brand Book, demo data)
+DEMO_IMAGES = ("demo_curtains.jpg", "demo_cameras.jpg", "demo_intercom.jpg", "demo_security.jpg", "demo_rooms.jpg", "demo_critical.jpg")
 LOADER_DIR = "www/ssv"            # /config/www/ssv/loader.html, served by HA itself at /local/ssv/loader.html
 LOADER_URL = "/local/ssv/loader.html"
 
@@ -132,3 +134,6 @@ WATER_CONTROL_DOMAINS = ("switch", "fan", "water_heater", "input_boolean")
 
 CONF_TIMER_ACTIONS = "timer_actions"
 CONF_NOTIFY = "notify_service"
+# 1.8.0: Services → Request sends a Telegram message to the installer
+CONF_TG_TOKEN = "telegram_token"
+CONF_TG_CHAT = "telegram_chat_id"

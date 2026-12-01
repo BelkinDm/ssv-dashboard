@@ -16,7 +16,9 @@
         "title": "SSV Dashboard",
         "data": {
           "timer_actions": "Выключать тёплые стены и воду, когда заканчивается таймер",
-          "notify_service": "Присылать новости об обновлении в (сервис notify, например notify.mobile_app_phone)"
+          "notify_service": "Присылать новости об обновлении в (сервис notify, например notify.mobile_app_phone)",
+          "telegram_token": "Services → Request: токен Telegram-бота",
+          "telegram_chat_id": "Services → Request: chat ID в Telegram (кому приходят запросы)"
         }
       }
     }

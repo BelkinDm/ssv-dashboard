@@ -6,6 +6,7 @@ What this integration does:
   * offers user-scene services so the people in the house can make their own (user) scenes safely;
   * runs the Color cycle of RGB / RGBW lights (one cycle, every light in it the same colour);
   * runs the I'm away and Long Term away scenes of the 10″ panels (labels Away and Long Term);
+  * sends a Telegram message to the installer when a client taps Request on the Services tab;
   * shows floor heating on a relay (valve) and makes a Home Assistant thermostat from relay + room sensor;
   * makes the run timers chosen on the SSV Dashboard page and turns heated walls,
     floor heating, hot water and recirculation off when their timer ends;
@@ -31,6 +32,7 @@ from homeassistant.loader import async_get_integration
 
 from .cycle import ColorCycle, async_register_ws as async_register_cycle_ws
 from .away import AwayManager, async_register_ws as async_register_away_ws
+from .svc_requests import async_register_ws as async_register_services_ws
 from .const import CONF_NOTIFY, CONF_TIMER_ACTIONS, DOMAIN, LABELS, NAME, SETUP_PANEL, STATIC_URL
 from .http import async_register_files, local_served
 from .labels import ensure_base_labels
@@ -57,6 +59,7 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
     async_register_thermostat_ws(hass)
     async_register_away_ws(hass)
     async_register_cycle_ws(hass)
+    async_register_services_ws(hass)   # 1.8.0: Services → Request (Telegram)
     return True
 
 

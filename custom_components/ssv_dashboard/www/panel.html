@@ -428,6 +428,15 @@ pumpc: '<circle cx="11" cy="13.5" r="7"/><path d="M11 13.5c1-2.2 3-3.2 4.5-3M11 
   scene:'<path d="M12 3l2.2 5.3 5.8.5-4.4 3.8 1.3 5.6L12 15.3 7.1 18.2l1.3-5.6L4 8.8l5.8-.5z"/>',
   full:'<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>',
   edit:'<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13 7l4 4"/>',
+  music:'<path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/>',
+  mic:'<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/>',
+  car:'<path d="M3.5 16.5v-4l2.2-5.2A2 2 0 0 1 7.5 6h9a2 2 0 0 1 1.8 1.3l2.2 5.2v4z"/><path d="M3.5 12.5h17"/><circle cx="7.5" cy="16.5" r="1.8"/><circle cx="16.5" cy="16.5" r="1.8"/>',
+  tool:'<path d="M14.7 6.3a4 4 0 0 0 5 5L21 12.6 12.6 21 9 17.4l8.4-8.4"/><path d="M14.7 6.3L12 3.6 3.6 12l2.7 2.7"/>',
+  energy:'<path d="M13 2L4 14h7l-1 8 9-12h-7z"/>',
+  drop:'<path d="M12 3s6 6.5 6 11a6 6 0 0 1-12 0c0-4.5 6-11 6-11z"/>',
+  quote:'<path d="M5 11h4v6H5zM5 11c0-3 1.5-5 4-6M14 11h4v6h-4zM14 11c0-3 1.5-5 4-6"/>',
+  pause:'<path d="M8 5v14M16 5v14"/>',
+  plug:'<path d="M9 3v5M15 3v5"/><path d="M6 8h12v3a6 6 0 0 1-12 0z"/><path d="M12 17v4"/>',
   cloud:'<circle cx="9" cy="8" r="3"/><path d="M9 2.5v1M3.5 8h1M5 4l.7.7M13 4l-.7.7"/><path d="M8 19h9a3.5 3.5 0 0 0 0-7 4.5 4.5 0 0 0-8.4 1.6A2.7 2.7 0 0 0 8 19z"/>',
 };
 const svg = (n, st='') => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true"${st?` style="${st}"`:''}>${IC[n]||IC.bulb}</svg>`;
@@ -1539,7 +1548,7 @@ stage.addEventListener('click', (e) => {
   if (d.tab) { view = d.tab; closeOv(); render(); return; }
   if (d.pg) { UI.page[d.pg] = (UI.page[d.pg] || 0) + (+d.d); render(); return; }
   if (d.sroom != null) { UI.sceneRoom = d.sroom || null; render(); return; }
-  if (d.svcreq) { toast('Coming soon'); return; }
+  if (d.svcreq) { svcRequest(d.svcreq); return; }
   if (d.goroom) { UI.room = d.goroom; view = 'room'; render(); return; }
   if (d.goroomold) { const r = M.byId[d.goroom]; const go = d.go || 'lights';
     if (go === 'lights' && avail(r.lights).length) { UI.lightRoom = r.id; view = 'lights'; }
@@ -2188,6 +2197,11 @@ const SX = { manage:false, ed:null };
 .sxerr{color:#F0AFA3;font:500 13px var(--mono);letter-spacing:.06em}
 @media (max-width:700px){.dlg .sxgrid{flex:none!important;grid-template-rows:none!important}.sxin{font-size:20px}.sxchip{font-size:14px;height:48px}.sxrow .lbl{width:100%}}
 .sct .ed{position:absolute;top:12px;right:12px}
+.scsys{display:flex;gap:14px;font:500 12px var(--mono);letter-spacing:.04em;color:var(--text2);white-space:nowrap;overflow:hidden}
+.scsys span{display:inline-flex;align-items:center;gap:5px}.scsys .i{width:16px;height:16px}
+.sct.on .scsys{color:var(--mint)}
+.sinfo{width:30px;height:30px;border-radius:15px;border:1px solid var(--line2);color:var(--text2);display:inline-flex;align-items:center;justify-content:center;font:italic 600 15px Georgia,'Times New Roman',serif;flex:none}
+.scn{margin-left:10px;font:500 12px var(--mono);letter-spacing:0;color:var(--text2)}.btn.sel .scn{color:inherit;opacity:.7}
 `; document.head.appendChild(st); })();
 
 const sxDevs = () => Object.keys(S).filter(id => hasLabel(id, ['scene_device']) && ['light','switch','climate','cover','fan','input_boolean'].includes(dmn(id)) && show(id));
@@ -2222,21 +2236,27 @@ function viewScenes(){
   const rs = M.rooms.filter(r => inR(r.id).length);
   if (UI.sceneRoom && !rs.find(r => r.id === UI.sceneRoom)) UI.sceneRoom = null;
   const list = UI.sceneRoom ? inR(UI.sceneRoom) : all;
-  const aw = UI.sceneRoom ? [] : awayModes(SX.manage);
-  const { items, pager } = paged('scenes_' + (UI.sceneRoom || 'all'), aw.concat(list), 12);
-  const chip = (k, name, n) => { const sel = (UI.sceneRoom || '') === k; return `<button class="btn${sel ? ' sel' : ''}" data-sroom="${k}" style="flex:none;min-width:max-content">${esc(name)}${lbadge(n, sel)}</button>`; };
-  const strip = rs.length ? `<div class="scrx">${chip('', 'All rooms', all.length)}${rs.map(r => chip(r.id, r.name, inR(r.id).length)).join('')}</div>` : '';
+  /* 1.8.0: house scenes (I'm away, Long Term away) have their own button Whole home and count in the total */
+  const awAll = awayModes(SX.manage), awN = awAll.filter(x => AWAY && AWAY[x.slice(5)].exists).length;
+  if (UI.sceneRoom === '_home' && !awAll.length) UI.sceneRoom = null;
+  const home = UI.sceneRoom === '_home';
+  const aw = UI.sceneRoom && !home ? [] : awAll;
+  const { items, pager } = paged('scenes_' + (UI.sceneRoom || 'all'), home ? aw : aw.concat(list), 12);
+  const chip = (k, name, n, ic) => { const sel = (UI.sceneRoom || '') === k; return `<button class="btn${sel ? ' sel' : ''}" data-sroom="${k}" style="flex:none;min-width:max-content">${ic ? svg(ic, 'width:20px;height:20px') : ''}${esc(name)}<span class="scn">${n}</span></button>`; };
+  const strip = rs.length || awAll.length ? `<div class="s" style="font-size:11px;color:var(--text3);margin:-4px 0 -6px">Show scenes for</div><div class="scrx">${chip('', 'All', all.length + awN)}${awAll.length ? chip('_home', 'Whole home', awN, 'home') : ''}${rs.map(r => chip(r.id, r.name, inR(r.id).length)).join('')}</div>` : '';
   const tiles = items.map(id => { if (/^away:/.test(id)) return awayTile(id.slice(5)); const mine = isUserScene(id);
       const tap = SX.manage ? (mine ? `data-sxedit="${id}"` : '') : `data-scene="${id}"`;
-      const sub = SX.manage ? (mine ? 'Shown on ' + whereShown(id) : 'Made by installer') : sceneActive(id) ? 'Active' : 'Tap to run';
-      return `<button class="sct${sceneActive(id) && !SX.manage ? ' on' : ''}" ${tap} style="position:relative${SX.manage && !mine ? ';opacity:.45' : ''}"><div class="row" style="justify-content:space-between"><div class="d">${svg(sceneIcon(id))}</div>${SX.manage ? (mine ? svg('edit', 'color:var(--mint)') : svg('lock', 'color:var(--text3)')) : pins.includes(id) ? '<span class="pin">Home</span>' : ''}</div>
-        <div class="col" style="flex:none;min-width:0"><div class="t" style="font-size:19px">${esc(NM(id))}</div><div class="s${sceneActive(id) && !SX.manage ? ' mint' : ''}" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(sub)}</div></div></button>`; }).join('');
+      const on = sceneActive(id) && !SX.manage;
+      const sub = SX.manage ? (mine ? 'Shown on ' + whereShown(id) : 'Made by installer') : (on ? 'Active · ' : '') + sceneWhere(id);
+      return `<button class="sct${on ? ' on' : ''}" ${tap} style="position:relative${SX.manage && !mine ? ';opacity:.45' : ''}"><div class="row" style="justify-content:space-between"><div class="d">${svg(sceneIcon(id))}</div>${SX.manage ? (mine ? svg('edit', 'color:var(--mint)') : svg('lock', 'color:var(--text3)')) : infoBtn(id)}</div>
+        <div class="col" style="flex:none;min-width:0;gap:6px"><div class="t" style="font-size:19px">${esc(NM(id))}</div><div class="s${on ? ' mint' : ''}" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(sub)}</div>${SX.manage ? '' : sysRow(sysCounts(sceneEnts(id)))}</div></button>`; }).join('');
+  const total = all.length + awN, mineN = all.filter(isUserScene).length;
   return `<div class="vw">
-    <div class="bar"><div class="s" style="font-size:13px">${all.length} scenes · ${all.filter(isUserScene).length} yours${SX.manage ? ' · your scenes can be changed or deleted' : ''}</div><div class="sp"></div>${pager}
+    <div class="bar"><div class="s" style="font-size:13px">${total} scene${total === 1 ? '' : 's'} · ${mineN} yours${SX.manage ? ' · your scenes can be changed or deleted' : ''}</div><div class="sp"></div>${pager}
       <button class="btn f${SX.manage ? ' sel' : ''}" data-sxmanage="1">${svg('edit')}${SX.manage ? 'Done' : 'Manage'}</button>
       <button class="btn f sel" data-sxnew="1">${svg('plus')}New scene</button></div>
     ${strip}
-    <div class="grid scg" style="grid-template-columns:repeat(4,minmax(0,1fr));grid-template-rows:repeat(3,minmax(0,1fr))">${tiles || `<div class="empty" style="grid-column:1/-1;grid-row:1/-1">${all.length ? 'No scenes in this room' : 'No scenes yet · tap New scene'}</div>`}</div></div>`;
+    <div class="grid scg" style="grid-template-columns:repeat(4,minmax(0,1fr));grid-template-rows:repeat(3,minmax(0,1fr))">${tiles || `<div class="empty" style="grid-column:1/-1;grid-row:1/-1">${total ? 'No scenes in this room' : 'No scenes yet · tap New scene'}</div>`}</div></div>`;
 }
 /* ---- 1.7.0: I'm away / Long Term away — house scenes of the 10″ panels (labels Away and Long Term) ---- */
 let AWAY = null, awayT = 0, AE = null;
@@ -2255,8 +2275,45 @@ function awaySub(m){ const A = AWAY[m];
 function awayTile(m){ const A = AWAY[m];
   if (!A.exists) return `<button class="sct" data-awayadd="${m}" style="border-style:dashed;opacity:.7"><div class="row"><div class="d">${svg('plus')}</div></div><div class="col" style="flex:none"><div class="t" style="font-size:19px">${esc(AW[m].name)}</div><div class="s">Deleted · tap to add back</div></div></button>`;
   const on = awayActive(m) && !SX.manage;
-  return `<button class="sct${on ? ' on' : ''}" ${SX.manage ? `data-awayedit="${m}"` : `data-away="${m}"`}><div class="row" style="justify-content:space-between"><div class="d">${svg(AW[m].icon)}</div>${SX.manage ? svg('edit', 'color:var(--mint)') : A.home ? '<span class="pin">Home</span>' : ''}</div>
-    <div class="col" style="flex:none"><div class="t" style="font-size:19px">${esc(AW[m].name)}</div><div class="s${on ? ' mint' : ''}">${SX.manage ? 'Tap to change' : awaySub(m)}</div></div></button>`; }
+  return `<button class="sct${on ? ' on' : ''}" ${SX.manage ? `data-awayedit="${m}"` : `data-away="${m}"`}><div class="row" style="justify-content:space-between"><div class="d">${svg(AW[m].icon)}</div>${SX.manage ? svg('edit', 'color:var(--mint)') : infoBtn('away:' + m)}</div>
+    <div class="col" style="flex:none;gap:6px"><div class="t" style="font-size:19px">${esc(AW[m].name)}</div><div class="s${on ? ' mint' : ''}">${SX.manage ? 'Tap to change' : on ? 'On · tap to end' : 'Whole home'}</div>${SX.manage ? '' : sysRow(awayCounts(m))}</div></button>`; }
+/* ---- 1.8.0: scene cards — what the scene touches as icons with counts, the rest in the (i) sheet ---- */
+const SC_SYS = { light:'bulb', switch:'power', input_boolean:'power', climate:'snow', fan:'snow', cover:'curtains', media_player:'music', lock:'lock', water_heater:'water' };
+const SC_SYS_ORDER = ['bulb', 'snow', 'curtains', 'lock', 'music', 'water', 'power'];
+const sceneEnts = (id) => (attr(id, 'entity_id') || []).filter(e => S[e]);
+function sysCounts(ids){ const c = {}; ids.forEach(e => { const k = SC_SYS[dmn(e)] || 'power'; c[k] = (c[k] || 0) + 1; });
+  return SC_SYS_ORDER.filter(k => c[k]).map(k => [k, c[k]]); }
+function awayCounts(m){ const A = AWAY && AWAY[m]; if (!A) return [];
+  if (m === 'im_away') return A.devices ? [['power', A.devices]] : [];
+  return [['bulb', (A.lights || []).length], ['snow', (A.acs || []).length]].filter(x => x[1]); }
+const sysRow = (pairs) => pairs.length ? `<div class="scsys">${pairs.map(([k, n]) => `<span>${svg(k)}${n}</span>`).join('')}</div>` : '';
+function sceneWhere(id){ const names = [...sceneRooms(id)].map(r => M.byId[r] && M.byId[r].name).filter(Boolean); return names.length ? names.join(' · ') : 'Whole home'; }
+const infoBtn = (id) => `<span class="sinfo" role="button" tabindex="0" aria-label="About this scene" data-sinfo="${id}">i</span>`;
+function sceneAct(e, v){ if (!v) return ''; const d = dmn(e);
+  if (d === 'climate') return v.state === 'off' ? 'Off' : [String(v.state || '').replace(/_/g, ' '), v.temperature != null ? v.temperature + '°' : ''].filter(Boolean).join(' · ');
+  if (d === 'cover') { const p = v.current_position; return p != null ? (p === 0 ? 'Closed' : p === 100 ? 'Open' : p + ' % open') : (v.state === 'closed' ? 'Closed' : 'Open'); }
+  if (v.state === 'off') return 'Off'; if (d === 'light' && v.brightness != null) return 'On · ' + Math.round(v.brightness / 2.55) + ' %'; return 'On'; }
+let SI = null;
+async function openSceneInfo(id){
+  let title, desc, rows = [];
+  if (/^away:/.test(id)) { const m = id.slice(5), A = AWAY && AWAY[m]; if (!A) return; title = AW[m].name;
+    if (m === 'im_away') { desc = 'Turns off everything the installer labelled Away, for the whole home.'; rows = [['power', 'Turn off', A.devices + ' device' + (A.devices === 1 ? '' : 's')]]; }
+    else { const L = A.light || {}; desc = `For long trips. In the evening lights come on now and then${L.from ? ', from ' + (L.from === 'sunset' ? 'sunset' : L.from) + ' till ' + L.to : ''}. Once a week the air conditioners dry the air. Tap the scene again to end it.`;
+      rows = (A.lights || []).map(e => ['bulb', NM(e), 'Now and then']).concat((A.acs || []).map(e => ['snow', NM(e), 'Dry once a week'])); } }
+  else { title = NM(id); let ents = {};
+    if (isUserScene(id)) { try { const r = await sxCall('get', { scene: id }); ents = r.entities || {}; } catch (e) {} }
+    const ids = (Object.keys(ents).length ? Object.keys(ents) : sceneEnts(id)).filter(e => S[e]);
+    desc = sceneWhere(id) + (isUserScene(id) ? ' · your scene' : ' · made by the installer');
+    rows = ids.map(e => [SC_SYS[dmn(e)] || 'power', sxName(e), sceneAct(e, ents[e])]).sort((a, b) => SC_SYS_ORDER.indexOf(a[0]) - SC_SYS_ORDER.indexOf(b[0])); }
+  SI = id;
+  openOv(`<div class="dlg" style="gap:16px;max-height:680px"><div class="row" style="gap:12px"><div class="col" style="min-width:0"><div style="font-size:30px;font-weight:300;letter-spacing:-.02em">${esc(title)}</div><div style="font-size:15px;line-height:1.55;color:var(--text2);margin-top:4px">${esc(desc)}</div></div><button class="btn sq" data-siclose="1" aria-label="Close">${svg('x')}</button></div>
+    <div class="sxbody" style="gap:0">${rows.length ? rows.map(([ic, n, a]) => `<div class="row" style="height:52px;border-top:1px solid var(--line);gap:14px">${svg(ic, 'color:var(--text2)')}<div style="flex:1;min-width:0;font-size:17px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(n)}</div><div class="s">${esc(a)}</div></div>`).join('') : '<div class="s">No devices</div>'}</div>
+    <div class="row" style="gap:10px"><div class="sp"></div><button class="btn f" data-siclose="1">Close</button><button class="btn f sel" data-sirun="${id}">${svg('play')}Run</button></div></div>`, 'sceneinfo');
+}
+stage.addEventListener('click', (e) => { const t = e.target.closest('[data-sinfo]'); if (!t) return; e.stopPropagation(); e.preventDefault(); openSceneInfo(t.dataset.sinfo); }, true);
+stage.addEventListener('click', (e) => { const el = e.target.closest('button'); if (!el || !SI) return; const d = el.dataset;
+  if (d.siclose) { SI = null; closeOv(); return; }
+  if (d.sirun) { const id = d.sirun; SI = null; closeOv(); if (/^away:/.test(id)) awayRun(id.slice(5)); else { runScene(id); render(); } } });
 async function awayCall(type, data){ const r = await send(Object.assign({ type: 'ssv_dashboard/away/' + type }, data || {})); if (r && (r.state || r.im_away)) AWAY = r.state || r; schedule(); return r; }
 async function awayRun(m){
   try { const r = await awayCall('run', { mode: m });
@@ -2321,20 +2378,93 @@ function viewAutomations(){
   return `<div class="vw"><div class="card" style="flex:1;align-items:center;justify-content:center;text-align:center;gap:14px">${svg('auto', 'width:48px;height:48px;color:var(--text2)')}
     <div style="font-size:30px;font-weight:300;letter-spacing:-.02em">Automations</div><div class="s" style="font-size:14px;max-width:520px;line-height:1.6">Your own automations — when the temperature, a scene, a camera or a door does something, do this. Coming in a future version.</div></div></div>`;
 }
-/* 1.7.0: Services — test page: client ID, subscription, what can be added. No actions yet */
+/* 1.8.0: Services — what can be added: a line of description, DEMO (how it looks, demo data) and REQUEST (a Telegram message to the installer) */
+const SVC = [
+  { id:'voice', ic:'mic', n:'Voice control', d:'Control lights, climate and scenes by voice.', long:'Say what you want and the home does it: lights, climate, curtains and scenes.', where:'No screen · works by voice', has:() => false },
+  { id:'energy', ic:'energy', n:'Energy monitoring', d:'See solar output and grid use in real time.', long:'Live solar production and grid use, with today’s totals.', where:'Own tab · Energy', has:() => Object.keys(S).some(id => hasLabel(id, ['energy_solar', 'energy_grid', 'energy_home', 'energy_battery'])) },
+  { id:'curtains', ic:'curtains', n:'Curtains and blinds', d:'Open, close and schedule every curtain from the panel.', long:'Every curtain and blind by room: position, open and close in one tap, schedules.', where:'Own tab · Curtains', has:() => curtEnts().length > 0 },
+  { id:'cctv', ic:'camera', n:'CCTV', d:'Watch all cameras live on the panel and your phone.', long:'Live view of every camera on the panel and on your phone.', where:'Own tab · Cameras', has:() => avail(M.g.cams).length > 0 },
+  { id:'intercom', ic:'bell', n:'Video intercom and access', d:'Answer the door and let guests in from the main panel.', long:'When someone rings, the main panel shows who is there. Talk, open the gate or decline.', where:'Own tab · main panel 10″ only', has:() => safe(() => dbList().length > 0, false) },
+  { id:'leak', ic:'drop', n:'Water leak protection', d:'Detects a water leak and shows where it is.', long:'When a sensor finds water, an alert appears on the screen and the room is marked in Rooms.', where:'Alert on screen · marked in Rooms', has:() => Object.keys(S).some(id => dmn(id) === 'binary_sensor' && attr(id, 'device_class') === 'moisture') },
+  { id:'door', ic:'door', n:'Door and window sensors', d:'See which doors and windows are open, get alerts.', long:'Open doors and windows are shown on each room in Rooms.', where:'Marked in Rooms', has:() => Object.keys(S).some(id => dmn(id) === 'binary_sensor' && ['door', 'window', 'opening', 'garage_door'].includes(attr(id, 'device_class'))) },
+  { id:'alarm', ic:'shield', n:'Alarm system', d:'Arm, disarm and get alarm alerts from the panel.', long:'Arm the house or only the outside, see every zone and disarm with a code.', where:'Own tab · Security', has:() => Object.keys(S).some(id => dmn(id) === 'alarm_control_panel') },
+  { id:'audio', ic:'music', n:'Multi-room audio', d:'Play music in any room from the panel.', long:'See what is playing in every room. Play, pause and set the volume.', where:'Own tab · Audio', has:() => false },
+  { id:'car', ic:'car', n:'Car integration', d:'Charge level, climate and lock of your car on the panel.', long:'Battery, range and charging, lock and climate of your car.', where:'Own tab · Car', has:() => false },
+  { id:'sla', ic:'tool', n:'Maintenance and support plan', d:'Regular check-ups, updates and priority help.', long:'Our team looks after your system so it keeps working.', where:'Service · no screen', has:() => false },
+];
+let SVR = { requested:{}, telegram:false, busy:null, loaded:false };
+async function loadSvc(){ try { const r = await send({ type: 'ssv_dashboard/services/get' }); SVR.requested = r.requested || {}; SVR.telegram = !!r.telegram; SVR.loaded = true; if (view === 'services') render(); } catch (e) {} }
+const svcAt = (id) => { const t = SVR.requested[id]; if (!t) return null; const ms = Date.parse(t); return Date.now() - ms < 864e5 ? ms : null; };
+const svcDate = (ms) => haAt(ms).toLocaleDateString('en-GB', { day:'2-digit', month:'short' });
+function svcReqBtn(x, extra){ const at = svcAt(x.id); const busy = SVR.busy === x.id;
+  return at ? `<span class="chip" style="height:44px;border-radius:12px;background:#12302A;color:var(--mint)${extra || ''}">${svg('check', 'width:16px;height:16px')}Requested ${esc(svcDate(at))}</span>`
+    : `<button class="btn f${extra ? ' sel' : ''}" data-svcreq="${x.id}" style="height:44px;flex:none${extra || ''}" ${busy ? 'disabled' : ''}>${busy ? 'Sending…' : 'Request'}</button>`; }
 function viewServices(){
-  const feats = [['Voice control', 'bell', false], ['Energy monitoring', 'flame', Object.keys(S).some(id => hasLabel(id, ['energy_solar', 'energy_grid', 'energy_home', 'energy_battery']))],
-    ['CCTV', 'camera', avail(M.g.cams).length > 0], ['Irrigation', 'sprinkler', false], ['Curtains and blinds', 'curtains', curtEnts().length > 0], ['Hot water and recirculation', 'water', wEnts().length > 0]];
+  if (!SVR.loaded) loadSvc();
   const dot = (c, t) => `<span class="row" style="gap:6px;flex:none"><span style="width:8px;height:8px;border-radius:4px;background:${c}"></span>${t}</span>`;
+  const row = (x) => { const on = safe(x.has, false);
+    return `<div class="row" style="min-height:58px;border-top:1px solid var(--line);gap:14px">${svg(x.ic, 'color:var(--text2)')}<div class="col" style="flex:1;min-width:0;gap:2px"><div style="font-size:17px">${esc(x.n)}</div><div style="font-size:13px;color:var(--text2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(x.d)}</div></div>
+      ${on ? '<span class="chip" style="background:#12302A;color:var(--mint)">Installed</span>' : `<button class="btn f" data-svcdemo="${x.id}" style="height:44px;flex:none;background:transparent;border-color:#2A5A4A;color:var(--mint)">Demo</button>${svcReqBtn(x)}`}</div>`; };
   return `<div class="vw"><div class="grid svcg" style="grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:auto minmax(0,1fr)">
     <div class="card" style="gap:6px"><div class="e">Client ID</div><div style="font:500 30px var(--mono);letter-spacing:.04em;color:var(--text2)">Not assigned yet</div><div class="s">SSV Dashboard ${esc(BUILD)}</div></div>
     <div class="card" style="gap:10px"><div class="row"><div class="e" style="flex:1">Subscription · support and updates</div><span class="chip">Test page</span></div>
       <div style="font-size:24px;font-weight:300">Active until —</div><div style="height:6px;border-radius:3px;background:#1E2A36"></div>
       <div class="row s" style="gap:16px;font-size:12px">${dot('var(--mint)', 'More than 30 days')}${dot('var(--amber)', '30 days or less')}${dot('#E05A5A', 'Ended')}</div></div>
     <div class="card" style="grid-column:1/-1;gap:0;min-height:0"><div class="e" style="margin-bottom:8px">Add to your smart home</div>
-      ${feats.map(([n, ic, on]) => `<div class="row" style="height:58px;border-top:1px solid var(--line);gap:14px">${svg(ic, 'color:var(--text2)')}<div style="flex:1;font-size:17px">${esc(n)}</div>${on ? '<span class="chip" style="background:#12302A;color:var(--mint)">Installed</span>' : `<button class="btn f" data-svcreq="1" style="height:44px">Request</button>`}</div>`).join('')}</div>
+      <div class="svcl" style="flex:1;min-height:0;overflow-y:auto;scrollbar-width:none">${SVC.map(row).join('')}</div></div>
   </div></div>`;
 }
+const DEMO_IMG = (k) => `<img src="/ssv_dashboard/demo_${k}.jpg" alt="" style="display:block;width:100%;height:100%;object-fit:cover">`;
+const dcard = 'background:var(--raised);border:1px solid var(--line);border-radius:16px';
+function svcDemoBody(id){
+  if (id === 'curtains') return DEMO_IMG('curtains');
+  if (id === 'cctv') return DEMO_IMG('cameras');
+  if (id === 'intercom') return DEMO_IMG('intercom');
+  if (id === 'alarm') return DEMO_IMG('security');
+  if (id === 'door') return `${DEMO_IMG('rooms')}<div style="position:absolute;left:45.9%;top:43.7%;width:13.7%;height:4.6%;border:2px solid var(--amber);border-radius:10px"></div>`;
+  if (id === 'leak') return `<div style="position:absolute;inset:0;padding:20px;display:grid;grid-template-columns:1fr 1fr;gap:16px;align-content:start">
+    <div class="col" style="gap:8px"><div class="e" style="color:var(--text)">1 · Alert on the screen</div><div style="position:relative;aspect-ratio:16/10;border-radius:12px;overflow:hidden;border:1px solid var(--line)">${DEMO_IMG('critical')}</div><div style="font-size:14px;line-height:1.5;color:var(--text2)">The alert appears on the screen with the room and the time. Acknowledge closes it.</div></div>
+    <div class="col" style="gap:8px"><div class="e" style="color:var(--text)">2 · Room marked in Rooms</div><div style="position:relative;aspect-ratio:16/10;border-radius:12px;overflow:hidden;border:1px solid var(--line)">${DEMO_IMG('rooms')}<div style="position:absolute;left:16.9%;top:61.2%;width:26.4%;height:36.7%;border:2px solid var(--alert);border-radius:8px"></div><span class="chip" style="position:absolute;left:18.5%;top:82%;height:20px;font-size:11px;background:#3A1616;color:#F5A3A3">Water leak</span></div><div style="font-size:14px;line-height:1.5;color:var(--text2)">Until the leak is cleared, the room card in Rooms shows Water leak.</div></div></div>`;
+  if (id === 'voice') return `<div style="position:absolute;inset:0;padding:32px 40px;display:flex;flex-direction:column;gap:12px"><div class="row" style="gap:16px;margin-bottom:6px"><span style="width:64px;height:64px;border-radius:32px;background:#12302A;color:var(--mint);display:flex;align-items:center;justify-content:center">${svg('mic', 'width:30px;height:30px')}</span><div class="e">Try saying</div></div>
+    ${['Turn off all lights', 'Set the living room to 22 degrees', 'Close the curtains in the master bedroom', 'Run I’m away'].map(t => `<div class="row" style="${dcard};height:62px;padding:0 20px;gap:14px">${svg('quote', 'color:var(--cool)')}<div style="font-size:19px">${t}</div></div>`).join('')}</div>`;
+  if (id === 'sla') return `<div style="position:absolute;inset:0;padding:32px 40px;display:flex;flex-direction:column;gap:12px"><div class="e">What is included</div>
+    ${['Scheduled check-ups of the system', 'Software and dashboard updates', 'Remote help from our team', 'Priority response for faults'].map(t => `<div class="row" style="${dcard};height:60px;padding:0 20px;gap:14px">${svg('check', 'color:var(--mint)')}<div style="font-size:18px">${t}</div></div>`).join('')}<div style="font-size:14px;color:var(--text2)">Terms and response times are agreed in your plan.</div></div>`;
+  if (id === 'energy') { const bars = [0,0,0,0,0,0,1,3,6,9,12,14,15,14,12,9,6,3,1,0,0,0,0,0];
+    const t = (k, v, sub, c) => `<div class="col" style="${dcard};padding:16px;gap:6px"><div class="e">${k}</div><div style="font-size:34px;font-weight:300;color:${c || 'var(--text)'}">${v}</div><div class="s">${sub}</div></div>`;
+    return `<div style="position:absolute;inset:0;padding:24px;display:flex;flex-direction:column;gap:14px"><div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px">${t('Solar', '4.2 kW', '18.6 kWh today', 'var(--amber)')}${t('Grid', '0.8 kW', '6.3 kWh today')}${t('Home', '5.0 kW', '24.9 kWh today')}</div>
+      <div class="col" style="${dcard};padding:16px;flex:1;gap:8px"><div class="e">Today · solar</div><div style="flex:1;display:flex;align-items:flex-end;gap:4px">${bars.map(h => `<span style="flex:1;height:${h * 6 + 2}%;background:${h ? '#B98235' : '#1E2A36'};border-radius:3px 3px 0 0"></span>`).join('')}</div><div class="row s" style="justify-content:space-between"><span>00:00</span><span>12:00</span><span>24:00</span></div></div></div>`; }
+  if (id === 'audio') { const z = [['Living Room', 'Lo-fi evening', 60], ['Kitchen', 'Morning jazz', 35], ['Terrace', '', 0], ['Master Bedroom', '', 0], ['Pool', 'Chill mix', 70], ['Bedroom 1', '', 0]];
+    return `<div style="position:absolute;inset:0;padding:24px;display:flex;flex-direction:column;gap:14px"><div class="e" style="color:var(--cool)">Audio · 3 zones playing</div><div style="flex:1;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px">${z.map(([n, t, v]) => `<div class="col" style="${dcard};padding:16px;gap:10px"><div style="font-size:18px">${n}</div><div class="s${v ? ' mint' : ' dim'}">${t || 'Not playing'}</div><div style="height:6px;border-radius:3px;background:#1E2A36"><div style="width:${v}%;height:6px;border-radius:3px;background:#4F95D6"></div></div><div class="row" style="gap:10px;margin-top:auto"><span class="btn sq" style="flex:none;height:44px;width:44px;min-width:44px">${svg(v ? 'pause' : 'play')}</span><span class="s">${v ? v + ' %' : ''}</span></div></div>`).join('')}</div></div>`; }
+  if (id === 'car') { const c = [['lock', 'Locked', 'Unlock', 'var(--mint)'], ['snow', 'Climate off', 'Start', 'var(--cool)'], ['plug', 'Charging · 11 kW', 'Stop', 'var(--amber)']];
+    return `<div style="position:absolute;inset:0;padding:24px;display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:14px"><div class="col" style="${dcard};padding:22px;gap:12px"><div class="e" style="color:var(--cool)">Model Y · at home</div><div style="font-size:72px;font-weight:300;letter-spacing:-.03em;line-height:1">78<span style="font-size:24px;color:var(--text2)">%</span></div><div style="height:12px;border-radius:6px;background:#1E2A36"><div style="width:78%;height:12px;border-radius:6px;background:var(--mint)"></div></div>
+      <div class="row" style="gap:28px">${[['Range', '412 km'], ['Full at', '06:40'], ['Inside', '19°']].map(([k, v]) => `<div class="col" style="gap:4px"><div class="s dim">${k}</div><div style="font-size:24px;font-weight:300">${v}</div></div>`).join('')}</div><div style="margin-top:auto;display:flex;justify-content:center;color:#3A4756">${svg('car', 'width:110px;height:110px')}</div></div>
+      <div class="col" style="gap:14px">${c.map(([i, t, b, col]) => `<div class="row" style="${dcard};flex:1;padding:0 18px;gap:14px">${svg(i, 'color:' + col)}<div style="flex:1;font-size:17px">${t}</div><span class="btn" style="flex:none;height:44px">${b}</span></div>`).join('')}</div></div>`; }
+  return '';
+}
+let SVD = null;
+function openSvcDemo(id){ const x = SVC.find(v => v.id === id); if (!x) return; SVD = id;
+  openOv(`<div class="dlg svdemo"><div class="col svdl"><div class="row" style="gap:12px"><span style="width:56px;height:56px;border-radius:16px;background:#16212C;color:var(--text2);display:flex;align-items:center;justify-content:center">${svg(x.ic, 'width:28px;height:28px')}</span><span class="chip" style="background:#3A2B10;color:var(--amber)">Demo</span><div class="sp"></div><button class="btn sq" data-svdclose="1" aria-label="Close">${svg('x')}</button></div>
+    <div class="e" style="color:var(--cool);margin-top:14px">Services</div><div style="font-size:32px;font-weight:300;letter-spacing:-.02em;line-height:1.15">${esc(x.n)}</div>
+    <div style="font-size:16px;line-height:1.55;color:var(--soft, #B4C1CD)">${esc(x.long)}</div>
+    <div class="col" style="${dcard};padding:12px 14px;gap:4px;margin-top:6px;flex:none"><div class="s dim" style="font-size:11px">Where you will see it</div><div style="font-size:15px">${esc(x.where)}</div></div>
+    <div class="row" style="gap:10px;margin-top:auto"><button class="btn f" data-svdclose="1">Close</button>${svcReqBtn(x, ';flex:1')}</div></div>
+    <div class="col svdr"><div class="s dim" style="font-size:11px">Preview · demo data</div><div class="svdp">${svcDemoBody(id)}</div></div></div>`, 'svcdemo'); }
+async function svcRequest(id){ const x = SVC.find(v => v.id === id); if (!x || SVR.busy) return; SVR.busy = id; render(); if (SVD) openSvcDemo(SVD);
+  try { const r = await send({ type: 'ssv_dashboard/services/request', service: id, name: x.n, panel: window.SSV_PHONE ? 'Phone' : ((CFG && CFG.name) || PANEL.place || PANEL.id) });
+    SVR.requested = r.requested || SVR.requested; toast(r.again ? 'Already requested today' : 'Request sent · we will contact you'); }
+  catch (e) { toast('Couldn’t send. Try again later'); }
+  SVR.busy = null; render(); if (SVD && ovKind === 'svcdemo') openSvcDemo(SVD); }
+stage.addEventListener('click', (e) => { const el = e.target.closest('button'); if (!el) return; const d = el.dataset;
+  if (d.svcdemo) { openSvcDemo(d.svcdemo); return; }
+  if (d.svdclose) { SVD = null; closeOv(); return; } });
+(function(){ const st = document.createElement('style'); st.textContent = `
+.dlg.svdemo{width:1200px;max-width:1200px;height:700px;flex-direction:row;gap:28px;padding:28px}
+.svdl{width:330px;flex:none;gap:12px;min-height:0}
+.svdr{flex:1;min-width:0;gap:10px;min-height:0}
+.svdp{position:relative;width:100%;aspect-ratio:16/10;border-radius:16px;border:1px solid var(--line);overflow:hidden;background:#0B121A}
+@media (max-width:1240px){.dlg.svdemo{width:calc(100vw - 40px);height:auto;max-height:calc(100vh - 40px);overflow-y:auto}}
+@media (max-width:700px){.dlg.svdemo{flex-direction:column;padding:20px}.svdl{width:auto}.svdp{aspect-ratio:auto;height:520px}}
+`; document.head.appendChild(st); })();
 
 /* ---- editor ---- */
 /* each device: start later (delay, s) and go back after (back, min) to what it was before or to off */
