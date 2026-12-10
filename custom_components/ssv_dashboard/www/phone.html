@@ -75,6 +75,10 @@ html,body{overflow:hidden;height:100%;overscroll-behavior:none}
 #view .bar > .btn.alloff[data-act$="off"]{order:-1;flex:1 1 100%}
 #view .bar > .btn.alloff[data-cvall]{order:-1;flex:1 1 calc(50% - 4px)}
 #view .bar:has(> [data-cvall]) > .btn.fl{order:0}
+/* no pager after the floors: the line break would only add an empty line and a bigger gap above the rooms */
+#view .bar:has(> .btn.fl):not(:has(> .pager)) > .sp{display:none}
+#view .bar + .chiprow{margin-top:-4px}
+#view .chiprow > .btn.fl{width:calc((100% - 8px) / 2)}
 #view .btn > span[style*="min-width:22px"]{margin-left:6px!important}
 #view .bar > span.s{flex:1 1 100%;text-align:center}
 #view div[style*="grid-template-columns:repeat("]:not(.grid):not(.acg){display:flex!important;flex-wrap:wrap;gap:8px!important}

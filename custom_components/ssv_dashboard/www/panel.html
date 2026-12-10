@@ -83,7 +83,9 @@ button{font:inherit;color:inherit;cursor:pointer;margin:0}
 /* 1.9.4: All off, Open all / Close all, Pause all, Manage, New … — the same size as the floor and room buttons on every tab, so nothing jumps */
 .btn.alloff,.btn.newb{flex:none;width:var(--chipw,176px);padding:0 8px;letter-spacing:.06em;overflow:hidden}
 .btn.fl{flex:none;width:var(--chipw,176px);padding:0 8px;justify-content:center;overflow:hidden;letter-spacing:.06em}
-.chiprow{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;flex:none}.chiprow::-webkit-scrollbar{display:none}.btn.fl>.fn{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.chiprow{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;flex:none}
+/* the room row sits 8 px under the floor row, as the buttons in a row */
+.bar + .chiprow{margin-top:-8px}.chiprow::-webkit-scrollbar{display:none}.btn.fl>.fn{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
 .btn.dim{color:#5E6E7E;border-color:#1A242E}
 .btn.ghost{background:rgba(7,11,16,.45);border-color:#3A3F46}
 .btn.danger{background:var(--alert);border-color:var(--alert);color:#1A0806}
