@@ -254,7 +254,7 @@ html,body{overflow:hidden;height:100%;overscroll-behavior:none}
     if (!M) { el.innerHTML = `<div class="empty">${connected ? 'Loading house…' : 'Connecting…'}</div>`; return; }
     const v = { home:viewHome, rooms:viewRooms, lights:viewLights, climate:viewClimate, curtains:viewCurtains, water:viewWater, cameras:viewCameras, security:viewSecurity, heating:viewHeating, schedule:viewSchedule, scenes:viewScenes, automations:viewAutomations, services:viewServices, more:viewMore, room:viewRoom }[view] || viewHome;
     const key = view + ':' + (UI.room || ''); const y = el.scrollTop, same = el.dataset.k === key, snap = same ? scrollSnap(el) : [];
-    el.innerHTML = safe(v, UNAVAILABLE);
+    el.innerHTML = safe(v, UNAVAILABLE); safe(() => zoneSep(el));
     el.scrollTop = same ? y : 0; el.dataset.k = key; if (same) scrollRestore(el, snap, true);
     /* 1.9.3: opened from a device (Home and elsewhere) — scroll to that device */
     const F = UI.focus; if (F && !same) { const hit = [...el.querySelectorAll('*')].find(n => n.dataset && Object.values(n.dataset).includes(F.id));

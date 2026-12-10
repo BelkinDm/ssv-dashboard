@@ -85,7 +85,9 @@ button{font:inherit;color:inherit;cursor:pointer;margin:0}
 .btn.fl{flex:none;width:var(--chipw,176px);padding:0 8px;justify-content:center;overflow:hidden;letter-spacing:.06em}
 .chiprow{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;flex:none}
 /* the room row sits 8 px under the floor row, as the buttons in a row */
-.bar + .chiprow{margin-top:-8px}.chiprow::-webkit-scrollbar{display:none}.btn.fl>.fn{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.bar + .chiprow{margin-top:-8px}
+.zsep{height:1px;background:var(--line2);flex:none}
+.chiprow + .zsep{margin-top:6px}.chiprow::-webkit-scrollbar{display:none}.btn.fl>.fn{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
 .btn.dim{color:#5E6E7E;border-color:#1A242E}
 .btn.ghost{background:rgba(7,11,16,.45);border-color:#3A3F46}
 .btn.danger{background:var(--alert);border-color:var(--alert);color:#1A0806}
@@ -1436,6 +1438,11 @@ function confirmLock(id, service){
 /* 1.9.3: every list keeps where it was scrolled to when the screen or a dialog is drawn again (a pick, a switch, new
    states from HA). A list with data-sk keeps its place while the dialog stays open; other lists — while the same screen
    or dialog view (key) stays. */
+/* 1.9.4: a thin line between the floor / room buttons and the devices (Lights, Climate, Heating, Curtains, Rooms) */
+function zoneSep(root){ const vw = root.querySelector('.vw'); if (!vw) return;
+  const pick = [...vw.children].filter(e => e.matches('.bar, .chiprow') && e.querySelector('.btn.fl'));
+  if (!pick.length) return; const last = pick[pick.length - 1]; const next = last.nextElementSibling;
+  if (next && !next.classList.contains('zsep')) { const d = document.createElement('div'); d.className = 'zsep'; last.after(d); } }
 function scrollSnap(root){ const out = []; if (!root) return out;
   const walk = (el, path) => { if (el !== root && (el.scrollTop || el.scrollLeft)) out.push({ path: path.slice(), t: el.scrollTop, l: el.scrollLeft, cls: el.className, sk: el.dataset ? el.dataset.sk || '' : '' });
     for (let i = 0; i < el.children.length; i++) { path.push(i); walk(el.children[i], path); path.pop(); } };
@@ -1504,7 +1511,7 @@ function render(){
   if (!M) { $('view').innerHTML = `<div class="empty">${connected ? 'Loading house…' : 'Connecting…'}</div>`; return; }
   const v = { home:viewHome, rooms:viewRooms, lights:viewLights, climate:viewClimate, curtains:viewCurtains, water:viewWater, cameras:viewCameras, security:viewSecurity, intercom:viewIntercom, heating:viewHeating, schedule:viewSchedule, scenes:viewScenes, automations:viewAutomations, services:viewServices, room:viewRoom }[view] || viewHome;
   const vw = $('view'), vk = view + ':' + (UI.room || ''), snap = scrollSnap(vw), same = vw.dataset.k === vk;
-  vw.innerHTML = safe(v, UNAVAILABLE); vw.dataset.k = vk; if (same) scrollRestore(vw, snap, true);
+  vw.innerHTML = safe(v, UNAVAILABLE); safe(() => zoneSep(vw)); vw.dataset.k = vk; if (same) scrollRestore(vw, snap, true);
   /* 1.9.4: the chosen floor / room button is always in sight in a row that scrolls sideways */
   vw.querySelectorAll('.chiprow').forEach(row => { const b = row.querySelector('.sel'); if (!b) return;
     if (b.offsetLeft < row.scrollLeft) row.scrollLeft = b.offsetLeft; else if (b.offsetLeft + b.offsetWidth > row.scrollLeft + row.clientWidth) row.scrollLeft = b.offsetLeft + b.offsetWidth - row.clientWidth; });
