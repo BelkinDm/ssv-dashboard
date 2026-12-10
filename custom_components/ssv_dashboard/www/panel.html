@@ -933,8 +933,23 @@ function renderTop(){
 }
 
 /* ---- paging (nothing scrolls) ---- */
+/* 1.9.3: a tap on a device (on Home and elsewhere) opens its tab on the floor, room and page where the device is */
+function focusEnt(tab, id){
+  const r = labelRoom(id) || (M.rooms || []).find(x => [].concat(x.lights || [], x.covers || []).includes(id)) || null;
+  UI.focus = { id, room: r ? r.id : null };
+  if (!r) return; const f = r.floor || '_none';
+  UI['zf_' + tab] = f;
+  if (tab === 'lights') { UI.lightFloor = f; UI.lightRoom = r.id; }
+  if (tab === 'curtains') { UI.cvFloor = f; UI.cvRoom = r.id; }
+  if (tab === 'rooms') UI.roomFloor = f;
+}
+function focusIdx(items){ const F = UI.focus; if (!F) return -1;
+  let i = items.findIndex(x => x === F.id || (x && (x.id === F.id || (Array.isArray(x.ids) && x.ids.includes(F.id)))));
+  if (i < 0 && F.room) i = items.findIndex(x => x && (x.id === F.room || (x.r && x.r.id === F.room)));
+  return i; }
 function paged(key, items, per){
   const pages = Math.max(1, Math.ceil(items.length / per));
+  const fi = focusIdx(items); if (fi >= 0) UI.page[key] = Math.floor(fi / per);
   let p = UI.page[key] || 0; if (p >= pages) p = pages - 1; UI.page[key] = p;
   const pager = pages > 1 ? `<div class="pager"><button class="btn sq" data-pg="${key}" data-d="-1" ${p?'':'disabled'} aria-label="Previous">${svg('chevl')}</button><span>${p+1}/${pages}</span><button class="btn sq" data-pg="${key}" data-d="1" ${p<pages-1?'':'disabled'} aria-label="Next">${svg('chev')}</button></div>` : '';
   return { items: items.slice(p*per, p*per+per), pager };
@@ -984,12 +999,12 @@ function homeHouse(){
 }
 function homeStatus(){
   const rows = [];
-  avail(M.g.alarms).slice(0,1).forEach(id => { const s = S[id].state; rows.push(`<button class="ln" data-tab="security">${svg('shield')}<b>Security</b><em class="${s==='disarmed'?'':'mint'}">${esc(ALARM[s]||s)}${M.g.locks.length ? ' · ' + (M.g.locks.every(l => !real(l) || S[l].state==='locked') ? 'locked' : 'unlocked') : ''}</em></button>`); });
+  avail(M.g.alarms).slice(0,1).forEach(id => { const s = S[id].state; rows.push(`<button class="ln" data-tab="security" data-focus="${id}">${svg('shield')}<b>Security</b><em class="${s==='disarmed'?'':'mint'}">${esc(ALARM[s]||s)}${M.g.locks.length ? ' · ' + (M.g.locks.every(l => !real(l) || S[l].state==='locked') ? 'locked' : 'unlocked') : ''}</em></button>`); });
   if (!M.g.alarms.length && avail(M.g.locks).length) { const allL = avail(M.g.locks).every(l => S[l].state === 'locked'); rows.push(`<button class="ln" data-tab="security">${svg(allL?'lock':'unlock')}<b>Doors</b><em class="${allL?'mint':'amber'}">${allL?'All locked':'Unlocked'}</em></button>`); }
   wallRows().forEach(r => rows.push(r));
   waterRows().forEach(r => rows.push(r));
   if (0) waterTimers().filter(x => real(x.start)).forEach(x => { const r = timerInfo(x); rows.push(`<button class="ln" data-tab="water">${svg(timerIcon(x))}<b>${esc(NM(x.timer))}</b><em class="${r.active?'heat':''}">${r.active ? (r.left ? 'On · ' + r.left : 'On') : 'Off'}</em></button>`); });
-  avail(M.g.heaters).forEach(id => { const a = S[id].attributes; rows.push(`<button class="ln" data-tab="water">${svg('flame')}<b>${esc(NM(id))}</b><em>${a.current_temperature!=null?fmtT(a.current_temperature)+' °C':esc(S[id].state)}</em></button>`); });
+  avail(M.g.heaters).forEach(id => { const a = S[id].attributes; rows.push(`<button class="ln" data-tab="water" data-focus="${id}">${svg('flame')}<b>${esc(NM(id))}</b><em>${a.current_temperature!=null?fmtT(a.current_temperature)+' °C':esc(S[id].state)}</em></button>`); });
   const open = M.g.openings.filter(isOpen);
   if (open.length) rows.unshift(`<button class="ln" data-act="alerts">${svg('door')}<b>${open.length === 1 ? esc(NM(open[0])) : open.length + ' openings'}</b><em class="amber">Open</em></button>`);
   // active timers first
@@ -1254,7 +1269,7 @@ function relayBlock(id){
 function heatLine(id){
   const relay = isRelay(id); const s = st(id); const na = !real(id); const off = na || (relay ? s.state !== 'on' : s.state === 'off');
   const sp = ufhPlain(id) ? null : attr(id, 'temperature');
-  return `<button class="ln" data-tab="heating" style="min-height:0;height:40px;padding:0 12px;flex:none">${svg('waves', `color:${off ? 'var(--text2)' : 'var(--heat)'}`)}<b>${esc(heatLabel(id))}</b><em class="${off ? '' : 'heat'}">${na ? 'Unavailable' : off ? 'Off' : ufhStat(id, false, ufhPlain(id) ? 'On' : 'Heating')}${!off && sp != null ? ' · ' + fmtT(sp) + '°' : ''}</em></button>`;
+  return `<button class="ln" data-tab="heating" data-focus="${id}" style="min-height:0;height:40px;padding:0 12px;flex:none">${svg('waves', `color:${off ? 'var(--text2)' : 'var(--heat)'}`)}<b>${esc(heatLabel(id))}</b><em class="${off ? '' : 'heat'}">${na ? 'Unavailable' : off ? 'Off' : ufhStat(id, false, ufhPlain(id) ? 'On' : 'Heating')}${!off && sp != null ? ' · ' + fmtT(sp) + '°' : ''}</em></button>`;
 }
 const blkLabel = (id) => heatLabel(id).replace(/^Floor heating$/, 'Floor heat');
 function heatBlock(id){
@@ -1394,12 +1409,27 @@ function confirmLock(id, service){
 }
 
 
-let ovKind = null;
+/* 1.9.3: every list keeps where it was scrolled to when the screen or a dialog is drawn again (a pick, a switch, new
+   states from HA). A list with data-sk keeps its place while the dialog stays open; other lists — while the same screen
+   or dialog view (key) stays. */
+function scrollSnap(root){ const out = []; if (!root) return out;
+  const walk = (el, path) => { if (el !== root && (el.scrollTop || el.scrollLeft)) out.push({ path: path.slice(), t: el.scrollTop, l: el.scrollLeft, cls: el.className, sk: el.dataset ? el.dataset.sk || '' : '' });
+    for (let i = 0; i < el.children.length; i++) { path.push(i); walk(el.children[i], path); path.pop(); } };
+  walk(root, []); return out; }
+function scrollRestore(root, snap, sameKey){ if (!root || !snap.length) return;
+  snap.forEach(x => { let el = null;
+    if (x.sk) el = root.querySelector(`[data-sk="${CSS.escape(x.sk)}"]`);
+    else if (sameKey) { el = root; for (const i of x.path) { el = el && el.children[i]; } if (!el || el.className !== x.cls) { const c = String(x.cls).trim().split(/\s+/)[0]; const m = c ? root.querySelectorAll('.' + CSS.escape(c)) : []; el = m.length === 1 ? m[0] : null; } }
+    if (el) { el.scrollTop = x.t; el.scrollLeft = x.l; } }); }
+let ovKind = null, ovKey = '';
 let ovSeq = 0;
-function openOv(html, kind){ ovKind = kind || 'dlg'; const ov = $('ov'); ovSeq++;
-  ov.classList.toggle('still', ov.classList.contains('show') && !ov.classList.contains('out'));   /* re-render of an open dialog: no animation */
-  ov.classList.remove('out'); ov.innerHTML = html; ov.classList.add('show'); safe(mountRtc); }
-function closeOv(){ ovKind = null; $('ov').classList.remove('show'); $('ov').innerHTML = ''; }
+function openOv(html, kind, key){ const ov = $('ov'); const k = kind || 'dlg', ky = k + '|' + (key || '');
+  const open = ov.classList.contains('show') && !ov.classList.contains('out');
+  const snap = open && ovKind === k ? scrollSnap(ov) : [], same = open && ovKey === ky;
+  ovKind = k; ovKey = ky; ovSeq++;
+  ov.classList.toggle('still', open);   /* re-render of an open dialog: no animation */
+  ov.classList.remove('out'); ov.innerHTML = html; ov.classList.add('show'); scrollRestore(ov, snap, same); safe(mountRtc); }
+function closeOv(){ ovKind = null; ovKey = ''; $('ov').classList.remove('show'); $('ov').innerHTML = ''; }
 let toastT = 0;
 function toast(text){ const t = $('toast'); t.innerHTML = svg('scene') + esc(text); t.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), 3000); }
 const acked = store.get('acked', {});
@@ -1449,7 +1479,8 @@ function render(){
   if (dragging && dragging.active) return;
   if (!M) { $('view').innerHTML = `<div class="empty">${connected ? 'Loading house…' : 'Connecting…'}</div>`; return; }
   const v = { home:viewHome, rooms:viewRooms, lights:viewLights, climate:viewClimate, curtains:viewCurtains, water:viewWater, cameras:viewCameras, security:viewSecurity, intercom:viewIntercom, heating:viewHeating, schedule:viewSchedule, scenes:viewScenes, automations:viewAutomations, services:viewServices, room:viewRoom }[view] || viewHome;
-  $('view').innerHTML = safe(v, UNAVAILABLE);
+  const vw = $('view'), vk = view + ':' + (UI.room || ''), snap = scrollSnap(vw), same = vw.dataset.k === vk;
+  vw.innerHTML = safe(v, UNAVAILABLE); vw.dataset.k = vk; if (same) scrollRestore(vw, snap, true);
   if ($('night').classList.contains('show')) safe(renderNight);
   if (ovKind === 'door') safe(refreshDoorOv);
   if (ovKind === 'rgb' && CW && !CW.drag) safe(rgbPaint);
@@ -1458,15 +1489,18 @@ function render(){
 
 const stage = $('stage');
 /* 1.7.0: scroll mark — a thin line with a slider on the left of every list that scrolls (below a sideways strip) */
-const SCR_V = '.tabs, .sxbody, .pkrs, .pkds, .pkl, #ov .dlg > div[style*="overflow:auto"], #ov .dlg > div[style*="overflow-y:auto"]', SCR_H = '.scrx';
+/* 1.9.3: every list that scrolls gets the mark — known lists plus anything with overflow set inline, dialogs and the phone screen */
+const SCR_V = '.tabs, .sxbody, .pkrs, .pkds, .pkl, .svcl, .rcol, .dlg, .pk, #view, #ov [style*="overflow:auto"], #ov [style*="overflow-y:auto"], #view [style*="overflow:auto"], #view [style*="overflow-y:auto"]',
+  SCR_H = '.scrx, .chips, .pkrs, #ov [style*="overflow:auto"], #ov [style*="overflow-x:auto"], #view [style*="overflow:auto"], #view [style*="overflow-x:auto"]';
 let scrRaf = 0; const scrObs = new MutationObserver((recs) => { if (recs.some(r => [...r.addedNodes, ...r.removedNodes].some(n => !(n.classList && n.classList.contains('scri'))))) scrSoon(); });
 function scrSoon(){ if (!scrRaf) scrRaf = requestAnimationFrame(() => { scrRaf = 0; safe(scrMarks); }); }
 function scrMarks(){
   document.querySelectorAll('.scri').forEach(b => { if (!b._for || !b._for.isConnected) b.remove(); });
-  const one = (el, h) => { const host = el.offsetParent; if (!host) return; let b = el._scri;
+  const one = (el, h) => { const host = el.offsetParent; if (!host) return; const K = h ? '_scrih' : '_scri'; let b = el[K];
+    const ov = getComputedStyle(el)[h ? 'overflowX' : 'overflowY'];
     const tot = h ? el.scrollWidth : el.scrollHeight, vis = h ? el.clientWidth : el.clientHeight, pos = h ? el.scrollLeft : el.scrollTop;
-    if (tot <= vis + 2) { if (b) { b.remove(); el._scri = null; } return; }
-    if (!b || b.parentNode !== host) { if (b) b.remove(); b = document.createElement('div'); b.className = 'scri' + (h ? ' h' : ''); b.innerHTML = '<i></i>'; b._for = el; el._scri = b; host.appendChild(b); }
+    if (tot <= vis + 2 || !/auto|scroll/.test(ov)) { if (b) { b.remove(); el[K] = null; } return; }
+    if (!b || b.parentNode !== host) { if (b) b.remove(); b = document.createElement('div'); b.className = 'scri' + (h ? ' h' : ''); b.innerHTML = '<i></i>'; b._for = el; el[K] = b; host.appendChild(b); }
     if (!el._scrOn) { el._scrOn = true; el.addEventListener('scroll', scrSoon, { passive: true }); }
     const L = h ? el.offsetWidth : el.offsetHeight; const sz = Math.max(28, L * vis / tot), off = (L - sz) * pos / Math.max(1, tot - vis), t = b.firstChild;
     if (h) { b.style.cssText = `left:${el.offsetLeft}px;top:${el.offsetTop + el.offsetHeight + 4}px;width:${el.offsetWidth}px`; t.style.width = sz + 'px'; t.style.left = off + 'px'; }
@@ -1545,7 +1579,7 @@ stage.addEventListener('click', (e) => {
   if (!el) { if (e.target.classList && e.target.classList.contains('pkw')) { schAct('pkclose', {}); return; } if (e.target === $('ov')) closeOv(); return; }
   const d = el.dataset;
   if (d.ack) { acked[d.ack] = S[d.ack] && S[d.ack].last_changed; store.set('acked', acked); checkHazards(); return; }
-  if (d.tab) { view = d.tab; closeOv(); render(); return; }
+  if (d.tab) { view = d.tab; closeOv(); if (d.focus) focusEnt(d.tab, d.focus); render(); UI.focus = null; return; }
   if (d.pg) { UI.page[d.pg] = (UI.page[d.pg] || 0) + (+d.d); render(); return; }
   if (d.sroom != null) { UI.sceneRoom = d.sroom || null; render(); return; }
   if (d.svcreq) { svcRequest(d.svcreq); return; }
@@ -1820,7 +1854,7 @@ function wallSet(id, mode){
 function wallRows(){
   const out = [];
   zonesBy(CL.wall).forEach(({ r, ids }) => ids.forEach(id => { const w = wallState(id);
-    out.push(`<button class="ln" data-tab="heating">${svg('hwall')}<b>${esc(r.name)} wall</b><em class="${w.off ? '' : 'heat'}">${w.cur != null ? fmtT(w.cur) + '° · ' : ''}${stHtml(w.timed ? Object.assign({}, w, { phase: '' }) : w)}</em></button>`); }));   /* 1.6.8: with a Run timer only the countdown — the phase made the row too long for the wall name */
+    out.push(`<button class="ln" data-tab="heating" data-focus="${id}">${svg('hwall')}<b>${esc(r.name)} wall</b><em class="${w.off ? '' : 'heat'}">${w.cur != null ? fmtT(w.cur) + '° · ' : ''}${stHtml(w.timed ? Object.assign({}, w, { phase: '' }) : w)}</em></button>`); }));   /* 1.6.8: with a Run timer only the countdown — the phase made the row too long for the wall name */
   return out;
 }
 
@@ -1903,7 +1937,7 @@ function waterRows(){
   ['hot_water', 'recirculation'].forEach(fn => { const g = wGroup(fn); if (!g.dev.length) return; const w = wState(g);
     out.push(`<button class="ln" data-tab="water">${svg(WFN[fn].icon)}<b>${WFN[fn].name}</b><em class="${w.on ? 'heat' : ''}">${w.temp != null ? fmtT(w.temp) + '° · ' : ''}${stHtml(w)}</em></button>`); });
   wEnts('valve').filter(id => ['valve', 'switch'].includes(dmn(id))).forEach(id => { const o = valveOpen(id);
-    out.push(`<button class="ln" data-tab="water">${svg('water')}<b>${esc(NM(id))}</b><em class="${o ? '' : 'amber'}">${o ? 'Open' : 'Closed'}</em></button>`); });
+    out.push(`<button class="ln" data-tab="water" data-focus="${id}">${svg('water')}<b>${esc(NM(id))}</b><em class="${o ? '' : 'amber'}">${o ? 'Open' : 'Closed'}</em></button>`); });
   return out;
 }
 
@@ -2520,12 +2554,12 @@ function auForm(){ const P = AE2.pick, f = P.f, blk = P.blk, k = f.kind; const r
 function auPaint(){ const E = AE2; if (!E) return;
   if (E.pick && !E.pick.f) { const blk = E.pick.blk;
     openOv(`<div class="dlg wide" style="gap:14px"><div class="row"><div style="font-size:26px;font-weight:300">${{ when:'Add a trigger', if:'Add a condition', then:'Add an action' }[blk]}</div><div class="sp"></div><button class="btn sq" data-auback="1" aria-label="Back">${svg('x')}</button></div>
-      <div class="sxbody"><div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px">${AU_CATS[blk].map(([k, n, ic, sub]) => `<button class="btn" data-aucat="${k}" style="height:auto;min-height:84px;flex-direction:column;align-items:flex-start;gap:6px;padding:14px;text-transform:none;letter-spacing:0;font:500 16px var(--sans);white-space:normal;text-align:left">${svg(ic)}<span>${n}</span><span class="s" style="font-size:11px">${sub}</span></button>`).join('')}</div></div></div>`, 'autoed');
+      <div class="sxbody"><div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px">${AU_CATS[blk].map(([k, n, ic, sub]) => `<button class="btn" data-aucat="${k}" style="height:auto;min-height:84px;flex-direction:column;align-items:flex-start;gap:6px;padding:14px;text-transform:none;letter-spacing:0;font:500 16px var(--sans);white-space:normal;text-align:left">${svg(ic)}<span>${n}</span><span class="s" style="font-size:11px">${sub}</span></button>`).join('')}</div></div></div>`, 'autoed', 'pick:' + blk);
     return; }
   if (E.pick) { const P = E.pick, cat = AU_CATS[P.blk].find(c => c[0] === P.f.kind);
     openOv(`<div class="dlg wide" style="gap:14px"><div class="row" style="gap:12px">${svg(cat[2], 'color:var(--text2)')}<div style="font-size:26px;font-weight:300">${cat[1]}</div><div class="sp"></div><button class="btn sq" data-auback="1" aria-label="Back">${svg('x')}</button></div>
       <div class="sxbody">${auForm()}</div>${E.err ? `<div class="sxerr">${esc(E.err)}</div>` : ''}
-      <div class="row" style="gap:10px">${P.idx != null ? `<button class="btn f" data-audelit="1" style="color:#F0AFA3">${svg('x')}Remove</button>` : ''}<div class="sp"></div><button class="btn f" data-auback="1">Cancel</button><button class="btn f sel" data-auok="1">${P.idx != null ? 'Done' : 'Add'}</button></div></div>`, 'autoed');
+      <div class="row" style="gap:10px">${P.idx != null ? `<button class="btn f" data-audelit="1" style="color:#F0AFA3">${svg('x')}Remove</button>` : ''}<div class="sp"></div><button class="btn f" data-auback="1">Cancel</button><button class="btn f sel" data-auok="1">${P.idx != null ? 'Done' : 'Add'}</button></div></div>`, 'autoed', 'form:' + P.blk + ':' + P.f.kind + ':' + (P.idx != null ? P.idx : 'new'));
     return; }
   const blk = (b, lab, join, add) => `<div class="sxblk"><div class="row"><div class="e" style="color:var(--cool)">${lab}</div><span class="s dim" style="margin-left:8px">${join}</span></div>
     ${E[b].map((x, i) => { const [ic, t] = auDesc(b, x); return `<button class="btn" data-auit="${b}:${i}" style="justify-content:flex-start;gap:12px;text-transform:none;letter-spacing:0;font:400 16px var(--sans);flex:none">${auIc(ic, 22)}<span style="flex:1;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(t)}</span>${svg('edit', 'width:18px;height:18px;color:var(--text3)')}</button>`; }).join('')}
@@ -2534,7 +2568,7 @@ function auPaint(){ const E = AE2; if (!E) return;
   openOv(`<div class="dlg wide" style="gap:14px"><div class="row" style="gap:10px"><input id="auname" class="sxin" maxlength="40" placeholder="Name, e.g. Curtains at sunset" value="${esc(E.name)}"><button class="btn sq" data-auclose="1" aria-label="Close">${svg('x')}</button></div>
     <div class="sxbody">${blk('when', 'When', '· any of these', 'Add trigger')}${blk('if', 'If', '· all of these', 'Add condition')}${blk('then', 'Then', '· in this order', 'Add action')}</div>
     ${E.err ? `<div class="sxerr">${esc(E.err)}</div>` : ''}
-    <div class="row" style="gap:10px;flex-wrap:wrap">${del}<div class="sp"></div><button class="btn f" data-auclose="1">Cancel</button><button class="btn f sel" data-ausave="1" ${E.busy ? 'disabled' : ''}>${E.busy ? 'Saving…' : 'Save'}</button></div></div>`, 'autoed'); }
+    <div class="row" style="gap:10px;flex-wrap:wrap">${del}<div class="sp"></div><button class="btn f" data-auclose="1">Cancel</button><button class="btn f sel" data-ausave="1" ${E.busy ? 'disabled' : ''}>${E.busy ? 'Saving…' : 'Save'}</button></div></div>`, 'autoed', 'main'); }
 const AU_STEP = {
   for:(v, d) => Math.max(0, [0, 1, 2, 5, 10, 15, 30, 60, 120][Math.max(0, Math.min(8, [0, 1, 2, 5, 10, 15, 30, 60, 120].indexOf(v || 0) + d))]),
   value:(v, d) => Math.round((Number(v) || 0) + d), offset:(v, d) => Math.max(-120, Math.min(120, (v || 0) + d * 15)),
@@ -2700,7 +2734,7 @@ function sxPaint(){
   if (E.room && !groups[E.room]) E.room = null;
   const rchip = (k, name, n) => `<button class="sxchip${(E.room || '') === k ? ' sel' : ''}" data-sxroom="${k}" style="flex:none">${esc(name)}${n ? `<span style="font:500 12px var(--mono);color:var(--mint)">${n}</span>` : ''}</button>`;
   const picked = (k) => groups[k].ids.filter(id => E.v[id]).length;
-  const rstrip = order.length > 1 ? `<div class="scrx">${rchip('', 'All rooms', chosen.length)}${order.map(k => rchip(k, groups[k].name, picked(k))).join('')}</div>` : '';
+  const rstrip = order.length > 1 ? `<div class="scrx" data-sk="sxrooms">${rchip('', 'All rooms', chosen.length)}${order.map(k => rchip(k, groups[k].name, picked(k))).join('')}</div>` : '';
   const devTab = devs.length ? order.filter(k => !E.room || k === E.room).map(k => `<div class="col" style="flex:none;gap:8px"><div class="e">${esc(groups[k].name)}</div><div class="sxroom">${groups[k].ids.map(id => `<button class="sxchip${E.v[id] ? ' sel' : ''}" data-sxpick="${id}">${svg(E.v[id] ? 'x' : 'plus', 'width:18px;height:18px')}${esc(sxName(id))}</button>`).join('')}</div></div>`).join('')
     : `<div class="empty">No devices can be used in scenes yet.<br>The installer marks them with the label “Scene Device”.</div>`;
   const setTab = chosen.length ? chosen.map(sxBlock).join('') : `<div class="empty">Choose devices first</div>`;
@@ -2711,7 +2745,7 @@ function sxPaint(){
       <div class="sp"></div>${chosen.length ? `<button class="btn f" data-sxnow="1">${svg('arc')}Take current state</button><button class="btn f" data-sxtry="1">${svg('play')}Try</button>` : ''}</div>
     ${E.tab === 'devices' ? rstrip : ''}<div class="sxbody">${E.tab === 'devices' ? devTab : E.tab === 'show' ? sxShowTab() : setTab}</div>
     ${E.err ? `<div class="sxerr">${esc(E.err)}</div>` : ''}
-    <div class="row" style="gap:10px;flex-wrap:wrap">${del}<div class="sp"></div><button class="btn f" data-sxclose="1">Cancel</button><button class="btn f sel" data-sxsave="1" ${E.busy ? 'disabled' : ''}>${E.busy ? 'Saving…' : 'Save scene'}</button></div></div>`, 'sceneed');
+    <div class="row" style="gap:10px;flex-wrap:wrap">${del}<div class="sp"></div><button class="btn f" data-sxclose="1">Cancel</button><button class="btn f sel" data-sxsave="1" ${E.busy ? 'disabled' : ''}>${E.busy ? 'Saving…' : 'Save scene'}</button></div></div>`, 'sceneed', E.tab + ':' + (E.room || ''));
   const inp = $('sxname'); if (inp) inp.addEventListener('input', () => { E.name = inp.value; });
 }
 /* where the scene is shown: check boxes = labels Panel <Name> and Home, set by SSV (no HA settings needed) */
