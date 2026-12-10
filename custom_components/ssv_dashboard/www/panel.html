@@ -80,7 +80,8 @@ button{font:inherit;color:inherit;cursor:pointer;margin:0}
 .btn.sq{flex:none;width:56px;padding:0}
 .btn.f{flex:none;padding:0 20px}
 /* floor buttons: one fixed size on every page, with or without the light counter */
-.btn.fl{flex:none;width:156px;padding:0 10px;justify-content:center;overflow:hidden}.btn.fl>.fn{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.btn.fl{flex:none;width:var(--chipw,176px);padding:0 8px;justify-content:center;overflow:hidden;letter-spacing:.06em}
+.chiprow{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;flex:none}.chiprow::-webkit-scrollbar{display:none}.btn.fl>.fn{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
 .btn.dim{color:#5E6E7E;border-color:#1A242E}
 .btn.ghost{background:rgba(7,11,16,.45);border-color:#3A3F46}
 .btn.danger{background:var(--alert);border-color:var(--alert);color:#1A0806}
@@ -586,7 +587,19 @@ if (NEED[kind] && !hasLabel(id, NEED[kind])) return;
   rooms.forEach(r => r.lights.sort((a,b) => names[a].localeCompare(names[b], undefined, {numeric:true})));
   g.scenes.sort((a,b) => names[a].localeCompare(names[b]));
   M = { rooms, byId, floors: floors.filter(f => rooms.some(r => r.floor === f.floor_id)), g, names };
+  chipWidth();
 }
+/* 1.9.4: one size for every floor and room button — wide enough for the longest name on one line plus the counter;
+   a row with more buttons than fit scrolls sideways (scroll mark below it) */
+function chipWidth(){
+  const names = M.rooms.map(r => r.name).concat(M.floors.map(f => f.name.replace(/\s*floor$/i, '')), ['Other']);
+  const m = document.createElement('span'); m.style.cssText = 'position:absolute;left:-9999px;top:0;visibility:hidden;white-space:nowrap;font:500 14px var(--mono);letter-spacing:.06em;text-transform:uppercase';
+  document.body.appendChild(m); let tw = 0; names.forEach(n => { m.textContent = n || ''; tw = Math.max(tw, m.getBoundingClientRect().width); }); m.remove();
+  /* text + counter (up to 2 digits, with its gap) + padding */
+  const w = Math.ceil(Math.min(280, Math.max(176, tw + 44 + 16 + 2)));
+  document.documentElement.style.setProperty('--chipw', w + 'px');
+}
+if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { if (M) chipWidth(); });
 const NM = (id) => (M && M.names[id]) || cleanName(id);
 
 /* ===== Intercom: label Doorbell on the intercom DEVICE (or on its entities) =====
@@ -1070,14 +1083,14 @@ function viewLights(){
   const fbtn = fl.length > 1 ? fl.map(f => { const n = rooms.filter(x => fOf(x) === f.id).reduce((a, x) => a + lightsOnIn(x).length, 0); const sel = f.id === UI.lightFloor;
     return `<button class="btn fl${sel ? ' sel' : ''}" data-lfloor="${f.id}"><span class="fn">${esc(f.name)}</span>${lbadge(n, sel)}</button>`; }).join('') : '';
   const rbtn = inFloor.map(x => { const n = lightsOnIn(x).length; const sel = x.id === UI.lightRoom;
-    return `<button class="btn${sel ? ' sel' : ''}" data-lroom="${x.id}" style="min-width:0"><span style="white-space:normal;line-height:1.25;text-align:center">${esc(x.name)}</span>${lbadge(n, sel)}</button>`; }).join('');
+    return `<button class="btn fl${sel ? ' sel' : ''}" data-lroom="${x.id}"><span class="fn">${esc(x.name)}</span>${lbadge(n, sel)}</button>`; }).join('');
   const ids = r ? avail(r.lights).slice().sort(lightSort) : [];
   const { items, pager } = paged('lights_' + UI.lightRoom, ids, 8);
   const rows = ids.length > 4 ? 2 : 1;
   const anyOn = r && lightsOnIn(r).length;
   return `<div class="vw">
     <div class="bar">${fbtn}<div class="sp"></div>${pager}<button class="btn lit f" data-act="roomoff" ${anyOn ? '' : 'disabled'}>${svg('power')}All off</button></div>
-    <div style="display:grid;grid-template-columns:repeat(${Math.max(inFloor.length, 6)},minmax(0,1fr));gap:12px">${rbtn}</div>
+    <div class="chiprow" data-sk="lrooms">${rbtn}</div>
     <div class="grid" style="grid-template-columns:repeat(4,minmax(0,1fr));grid-template-rows:repeat(${rows},minmax(0,1fr))${rows === 1 ? ';max-height:332px' : ''}">${items.map(lightTile).join('')}</div></div>`;
 }
 /* ---- 1.7.2: RGB / RGBW — labels RGB / RGBW, or found by the colour modes the light reports ---- */
@@ -1246,10 +1259,12 @@ function acBlock(id, roomy){
   const actTxt = { cooling:'Cooling', heating:'Heating', idle:'Idle', drying:'Drying', fan:'Fan', off:'Off' }[a.hvac_action] || MODE[mode] || mode;
   const modes = (a.hvac_modes || []).filter(m => MODE[m]).slice(0, 5);
   const fans = (a.fan_modes || []).slice(0, 4);
+  /* 1.9.4: modes and fan speeds share one grid — every button the same width, AUTO right under COOL and so on */
+  const fanRow = roomy && fans.length; const cols = Math.max(modes.length, fanRow ? fans.length + 1 : 0, 1);
   return `<div class="blk ${cls}"${roomy?' style="flex:1"':''}>
     <div class="row" style="gap:8px"><div class="lab">${svg('snow', `color:${col}`)}<div class="col"><b style="color:${col}">AC</b><span class="s" style="color:${off?'var(--text3)':col}">${esc(na?'Unavailable':actTxt)}</span></div></div>${stepper(id, off)}</div>
-    <div class="row" style="gap:6px">${modes.map(m => `<button class="btn${m===mode?' sel':''}" data-mode="${id}" data-m="${m}">${MODE[m]}</button>`).join('')}</div>
-    ${roomy && fans.length ? `<div class="row" style="gap:6px"><span class="s" style="width:44px">Fan</span>${fans.map(f => `<button class="btn${f===a.fan_mode?' sel':''}" data-fan="${id}" data-m="${esc(f)}">${esc(f)}</button>`).join('')}</div>` : ''}</div>`;
+    <div class="acg" style="display:grid;grid-template-columns:repeat(${cols},minmax(0,1fr));gap:10px 6px">${modes.map(m => `<button class="btn${m===mode?' sel':''}" data-mode="${id}" data-m="${m}" style="min-width:0">${MODE[m]}</button>`).join('')}
+    ${fanRow ? `<span class="s" style="grid-column:1;display:flex;align-items:center;justify-content:center;font:500 12px var(--mono);letter-spacing:.12em;text-transform:uppercase">Fan</span>${fans.map(f => `<button class="btn${f===a.fan_mode?' sel':''}" data-fan="${id}" data-m="${esc(f)}" style="min-width:0;overflow:hidden;text-overflow:ellipsis">${esc(f.replace(/_/g, ' '))}</button>`).join('')}` : ''}</div></div>`;
 }
 /* status under the name: Off / Heating (On) / Run 1:59:59 — the countdown lives here, so the buttons never change size */
 /* 1.6.4: a floor thermostat that is on has two states — Heating (valve open) and Standby (set point reached, waiting) */
@@ -1297,10 +1312,10 @@ function viewCurtains(){
   const ids = all.filter(id => labelRoom(id) === r);
   const { items, pager } = paged('cv_' + UI.cvRoom, ids, 6);
   const fbtn = fl.length > 1 ? fl.map(f => `<button class="btn fl${f.id === UI.cvFloor ? ' sel' : ''}" data-cvfloor="${f.id}"><span class="fn">${esc(f.name)}</span></button>`).join('') : '';
-  const rbtn = inF.map(x => `<button class="btn${x.id === UI.cvRoom ? ' sel' : ''}" data-cvroom="${x.id}" style="min-width:0"><span style="white-space:normal;line-height:1.25;text-align:center">${esc(x.name)}</span></button>`).join('');
+  const rbtn = inF.map(x => `<button class="btn fl${x.id === UI.cvRoom ? ' sel' : ''}" data-cvroom="${x.id}"><span class="fn">${esc(x.name)}</span></button>`).join('');
   return `<div class="vw"><div class="bar">${fbtn}<div class="sp"></div>${pager}
       <button class="btn f" data-cvall="open_cover" style="gap:8px">${svg('open')}Open all</button><button class="btn f" data-cvall="close_cover" style="gap:8px">${svg('close')}Close all</button></div>
-    ${inF.length > 1 ? `<div style="display:grid;grid-template-columns:repeat(${Math.max(inF.length, 6)},minmax(0,1fr));gap:12px">${rbtn}</div>` : ''}
+    ${inF.length > 1 ? `<div class="chiprow" data-sk="cvrooms">${rbtn}</div>` : ''}
     <div class="grid" style="grid-template-columns:repeat(3,minmax(0,1fr));grid-template-rows:repeat(2,minmax(0,1fr))">${items.map(id => coverCard(id, r)).join('') || '<div class="empty" style="grid-column:1/-1">No curtains</div>'}</div></div>`;
 }
 /* curtain look from labels: Curtain / Roller / Shutter + Left / Right / Both Side (default both) */
@@ -1481,6 +1496,9 @@ function render(){
   const v = { home:viewHome, rooms:viewRooms, lights:viewLights, climate:viewClimate, curtains:viewCurtains, water:viewWater, cameras:viewCameras, security:viewSecurity, intercom:viewIntercom, heating:viewHeating, schedule:viewSchedule, scenes:viewScenes, automations:viewAutomations, services:viewServices, room:viewRoom }[view] || viewHome;
   const vw = $('view'), vk = view + ':' + (UI.room || ''), snap = scrollSnap(vw), same = vw.dataset.k === vk;
   vw.innerHTML = safe(v, UNAVAILABLE); vw.dataset.k = vk; if (same) scrollRestore(vw, snap, true);
+  /* 1.9.4: the chosen floor / room button is always in sight in a row that scrolls sideways */
+  vw.querySelectorAll('.chiprow').forEach(row => { const b = row.querySelector('.sel'); if (!b) return;
+    if (b.offsetLeft < row.scrollLeft) row.scrollLeft = b.offsetLeft; else if (b.offsetLeft + b.offsetWidth > row.scrollLeft + row.clientWidth) row.scrollLeft = b.offsetLeft + b.offsetWidth - row.clientWidth; });
   if ($('night').classList.contains('show')) safe(renderNight);
   if (ovKind === 'door') safe(refreshDoorOv);
   if (ovKind === 'rgb' && CW && !CW.drag) safe(rgbPaint);
@@ -1491,7 +1509,7 @@ const stage = $('stage');
 /* 1.7.0: scroll mark — a thin line with a slider on the left of every list that scrolls (below a sideways strip) */
 /* 1.9.3: every list that scrolls gets the mark — known lists plus anything with overflow set inline, dialogs and the phone screen */
 const SCR_V = '.tabs, .sxbody, .pkrs, .pkds, .pkl, .svcl, .rcol, .dlg, .pk, #view, #ov [style*="overflow:auto"], #ov [style*="overflow-y:auto"], #view [style*="overflow:auto"], #view [style*="overflow-y:auto"]',
-  SCR_H = '.scrx, .chips, .pkrs, #ov [style*="overflow:auto"], #ov [style*="overflow-x:auto"], #view [style*="overflow:auto"], #view [style*="overflow-x:auto"]';
+  SCR_H = '.scrx, .chiprow, .chips, .pkrs, #ov [style*="overflow:auto"], #ov [style*="overflow-x:auto"], #view [style*="overflow:auto"], #view [style*="overflow-x:auto"]';
 let scrRaf = 0; const scrObs = new MutationObserver((recs) => { if (recs.some(r => [...r.addedNodes, ...r.removedNodes].some(n => !(n.classList && n.classList.contains('scri'))))) scrSoon(); });
 function scrSoon(){ if (!scrRaf) scrRaf = requestAnimationFrame(() => { scrRaf = 0; safe(scrMarks); }); }
 function scrMarks(){
@@ -1679,9 +1697,14 @@ addEventListener('pointerdown', (e) => { if (!DIM.on) return; DIM.eat = Date.now
 setInterval(() => { const after = SET.homeIdleMinutes * 60000; const idle = Date.now() - lastTouch;
   const dark = $('night').classList.contains('show') || ($('crit').classList.contains('show') || ovKind === 'door');
   dimSet(!!after && idle >= after && !dark); }, 1000);
+let nightWas = false;
 setInterval(() => {
   const idle = (Date.now() - lastTouch) / 60000; const h = haNow().getHours();
   const nightHours = SET.nightFrom > SET.nightTo ? (h >= SET.nightFrom || h < SET.nightTo) : (h >= SET.nightFrom && h < SET.nightTo);
+  /* 1.9.4: the night screen ends by itself when the night hours end. Before, only a touch ended it, so a panel
+     nobody touched in the morning stayed on the night screen all day (Living, Morea 1, seen at 16:00) */
+  const ended = nightWas && !nightHours; nightWas = nightHours;
+  if (ended && $('night').classList.contains('show')) { leaveNight(); return; }
   if ($('night').classList.contains('show') || $('crit').classList.contains('show')) return;
   if (SET.nightIdleMinutes && nightHours && idle >= SET.nightIdleMinutes) enterNight();
   else if (SET.homeIdleMinutes && idle >= SET.homeIdleMinutes && (view !== 'home' || ovKind)) { closeOv(); view = 'home'; render(); }
