@@ -80,9 +80,8 @@ button{font:inherit;color:inherit;cursor:pointer;margin:0}
 .btn.sq{flex:none;width:56px;padding:0}
 .btn.f{flex:none;padding:0 20px}
 /* floor buttons: one fixed size on every page, with or without the light counter */
-/* 1.9.4: All off — one fixed size on every tab, so nothing jumps when the tab changes */
-.btn.alloff{flex:none;width:168px;padding:0 12px}
-.btn.newb{flex:none;width:220px;padding:0 12px}
+/* 1.9.4: All off, Open all / Close all, Pause all, Manage, New … — the same size as the floor and room buttons on every tab, so nothing jumps */
+.btn.alloff,.btn.newb{flex:none;width:var(--chipw,176px);padding:0 8px;letter-spacing:.06em;overflow:hidden}
 .btn.fl{flex:none;width:var(--chipw,176px);padding:0 8px;justify-content:center;overflow:hidden;letter-spacing:.06em}
 .chiprow{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;flex:none}.chiprow::-webkit-scrollbar{display:none}.btn.fl>.fn{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
 .btn.dim{color:#5E6E7E;border-color:#1A242E}
@@ -599,8 +598,13 @@ function chipWidth(){
   const m = document.createElement('span'); m.style.cssText = 'position:absolute;left:-9999px;top:0;visibility:hidden;white-space:nowrap;font:500 14px var(--mono);letter-spacing:.06em;text-transform:uppercase';
   document.body.appendChild(m); let tw = 0; names.forEach(n => { m.textContent = n || ''; tw = Math.max(tw, m.getBoundingClientRect().width); }); m.remove();
   /* text + counter (up to 2 digits, with its gap) + padding */
-  const w = Math.ceil(Math.min(280, Math.max(176, tw + 44 + 16 + 2)));
-  document.documentElement.style.setProperty('--chipw', w + 'px');
+  const need = Math.ceil(Math.min(280, Math.max(176, tw + 44 + 16 + 2)));
+  /* the buttons split the screen width into equal columns (gap 8 px), so the buttons on the right (All off …) stand
+     exactly above a room button: as many columns as fit at the needed width, two on a phone */
+  const v = $('view'); const W = (v && v.clientWidth) || 1048, gap = 8;
+  const k = W < 600 ? 2 : Math.max(1, Math.floor((W + gap) / (need + gap)));
+  const w = Math.max(need, (W - (k - 1) * gap) / k);
+  document.documentElement.style.setProperty('--chipw', (W < 600 ? need : w).toFixed(2) + 'px');
 }
 if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { if (M) chipWidth(); });
 const NM = (id) => (M && M.names[id]) || cleanName(id);
