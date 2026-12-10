@@ -1089,7 +1089,7 @@ function viewLights(){
   const rows = ids.length > 4 ? 2 : 1;
   const anyOn = r && lightsOnIn(r).length;
   return `<div class="vw">
-    <div class="bar">${fbtn}<div class="sp"></div>${pager}<button class="btn lit f" data-act="roomoff" ${anyOn ? '' : 'disabled'}>${svg('power')}All off</button></div>
+    <div class="bar">${fbtn}<div class="sp"></div>${pager}<button class="btn lit fl" data-act="roomoff" ${anyOn ? '' : 'disabled'}>${svg('power')}All off</button></div>
     <div class="chiprow" data-sk="lrooms">${rbtn}</div>
     <div class="grid" style="grid-template-columns:repeat(4,minmax(0,1fr));grid-template-rows:repeat(${rows},minmax(0,1fr))${rows === 1 ? ';max-height:332px' : ''}">${items.map(lightTile).join('')}</div></div>`;
 }
@@ -1210,7 +1210,7 @@ function applyPreset(id, k){
 /* 1.7.3: All off on Climate and Heating, as on Lights — everything shown for the chosen floor */
 const OFFS = {};
 function offBtn(k, ids){ OFFS[k] = ids; const any = ids.some(climOn);
-  return `<button class="btn lit f" data-act="${k}off" ${any ? '' : 'disabled'}>${svg('power')}All off</button>`; }
+  return `<button class="btn lit fl" data-act="${k}off" ${any ? '' : 'disabled'}>${svg('power')}All off</button>`; }
 function climAllOff(ids){ const on = (ids || []).filter(climOn); if (!on.length) return;
   const cl = on.filter(id => dmn(id) === 'climate'), rest = on.filter(id => dmn(id) !== 'climate');
   on.forEach(id => optimistic(id, 'off'));
