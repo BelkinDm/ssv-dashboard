@@ -170,6 +170,7 @@ button{font:inherit;color:inherit;cursor:pointer;margin:0}
 .blk .btn{background:rgba(7,11,16,.45);border-color:#26333F;font-size:13px;padding:0 8px;min-width:0}
 .blk .btn.sel{background:var(--mint);border-color:var(--mint);color:#0A2018}
 .blk .btn.dim{color:#5E6E7E;border-color:#1A242E}
+.blk.cmp{gap:8px;padding:10px 12px}.blk.cmp .acg .btn{height:44px}
 .lab{display:flex;align-items:center;gap:10px;flex:1;min-width:0}
 .lab b{font:600 13px var(--mono);letter-spacing:.1em;text-transform:uppercase;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 /* 1.6.8: block label in two lines — what (Floor heat / AC) and its state — so the state never gets cut by the buttons */
@@ -1252,7 +1253,7 @@ function climateCard(r){
   const t = roomTemp(r), h = roomHum(r);
   const ac = avail(r.ac), ht = avail(r.heat);
   const blocks = [];
-  ac.slice(0, 2).forEach(id => blocks.push(acBlock(id, ac.length === 1 && ht.length === 0)));
+  ac.slice(0, 2).forEach(id => blocks.push(acBlock(id, ht.length > 0 || ac.length > 1)));
   /* Run buttons of floor heating only when the card has room for them (no AC in the same card) */
   /* floor heating: name · state, set point (thermostat only), power; its schedule below, if there is one. No Run timers */
   ht.slice(0, ac.length ? 1 : 3).forEach(id => blocks.push(heatBlock(id)));
@@ -1262,20 +1263,40 @@ function climateCard(r){
       <div class="row" style="flex:none;gap:16px;align-items:baseline">${t!=null?`<div class="rt">${fmtT(t)}<span>°C</span></div>`:''}${h!=null?`<div class="rh">${h}<span>%</span></div>`:''}</div></div>
     ${blocks.join('')}</div>`;
 }
-function acBlock(id, roomy){
+/* 1.9.5: compact AC card — row 1: power, status, − set point +; row 2: two pickers (mode, fan) of one width.
+   A picker opens its options in place of row 2 (the card keeps its height); a choice, the same picker again or 8 s idle close it.
+   OFF is not a mode any more: power turns the AC off, or back on in its last mode. Options come from hvac_modes / fan_modes. */
+const FAN_NAME = { auto:'Auto', low:'Low', mid:'Mid', middle:'Mid', medium:'Mid', high:'High', quiet:'Quiet', turbo:'Turbo', silent:'Quiet', strong:'High' };
+const fanName = (f) => FAN_NAME[String(f).toLowerCase()] || String(f).replace(/_/g, ' ');
+const AC_LAST = store.get('ac_last', {}); let acT = null;
+function acSeen(id){ const m = st(id).state; if (MODE[m] && m !== 'off' && AC_LAST[id] !== m) { AC_LAST[id] = m; store.set('ac_last', AC_LAST); } }
+const acModes = (id) => (attr(id, 'hvac_modes') || []).filter(m => m !== 'off' && MODE[m]).slice(0, 5);
+function acOnMode(id){ const m = acModes(id); return m.includes(AC_LAST[id]) ? AC_LAST[id] : m.includes('cool') ? 'cool' : m[0] || 'cool'; }
+function acRow2(id){
+  const s = st(id); const a = s.attributes; const na = !real(id); const mode = s.state; const off = mode === 'off' || na;
+  const modes = acModes(id); const fans = (a.fan_modes || []).slice(0, 5);
+  const open = UI.acOpen && UI.acOpen.id === id ? UI.acOpen.k : null;
+  const grid = (n, inner) => `<div class="acg" style="display:grid;grid-template-columns:repeat(${Math.max(n, 1)},minmax(0,1fr));gap:6px">${inner}</div>`;
+  const opt = (k, v, label, sel) => `<button class="btn${sel ? ' sel' : ''}" data-acpick="${id}" data-ak="${k}" data-m="${esc(v)}" style="min-width:0;overflow:hidden;text-overflow:ellipsis"${na ? ' disabled' : ''}>${esc(label)}</button>`;
+  const pick = (k, label) => `<button class="btn acp${open === k ? ' sel' : ''}" data-acopen="${id}" data-ak="${k}" style="min-width:0;justify-content:space-between"${na ? ' disabled' : ''}><span style="overflow:hidden;text-overflow:ellipsis">${esc(label)}</span>${svg('chevd', 'width:18px;height:18px;flex:none')}</button>`;
+  let row2;
+  if (open === 'm' && modes.length) row2 = grid(modes.length, modes.map(m => opt('m', m, MODE[m], !off && m === mode)).join(''));
+  else if (open === 'f' && fans.length) row2 = grid(fans.length, fans.map(f => opt('f', f, fanName(f), f === a.fan_mode)).join(''));
+  else row2 = (modes.length || fans.length) ? grid((modes.length ? 1 : 0) + (fans.length ? 1 : 0),
+    (modes.length ? pick('m', MODE[off ? acOnMode(id) : mode] || mode) : '') + (fans.length ? pick('f', 'Fan · ' + (a.fan_mode != null ? fanName(a.fan_mode) : '--')) : '')) : '';
+  return row2;
+}
+function acBlock(id, compact){
   const s = st(id); const a = s.attributes; const na = !real(id);
   const mode = s.state; const off = mode === 'off' || na; const act = a.hvac_action || mode;
+  if (!off) acSeen(id);
   const cls = off ? '' : /heat/.test(act) || mode === 'heat' ? 'heat' : 'cool';
   const col = cls === 'cool' ? 'var(--cool)' : cls === 'heat' ? 'var(--heat)' : 'var(--soft)';
   const actTxt = { cooling:'Cooling', heating:'Heating', idle:'Idle', drying:'Drying', fan:'Fan', off:'Off' }[a.hvac_action] || MODE[mode] || mode;
-  const modes = (a.hvac_modes || []).filter(m => MODE[m]).slice(0, 5);
-  const fans = (a.fan_modes || []).slice(0, 4);
-  /* 1.9.4: modes and fan speeds share one grid — every button the same width, AUTO right under COOL and so on */
-  const fanRow = roomy && fans.length; const cols = Math.max(modes.length, fanRow ? fans.length + 1 : 0, 1);
-  return `<div class="blk ${cls}"${roomy?' style="flex:1"':''}>
-    <div class="row" style="gap:8px"><div class="lab">${svg('snow', `color:${col}`)}<div class="col"><b style="color:${col}">AC</b><span class="s" style="color:${off?'var(--text3)':col}">${esc(na?'Unavailable':actTxt)}</span></div></div>${stepper(id, off)}</div>
-    <div class="acg" style="display:grid;grid-template-columns:repeat(${cols},minmax(0,1fr));gap:10px 6px">${modes.map(m => `<button class="btn${m===mode?' sel':''}" data-mode="${id}" data-m="${m}" style="min-width:0">${MODE[m]}</button>`).join('')}
-    ${fanRow ? `<span class="s" style="grid-column:1;display:flex;align-items:center;justify-content:center;font:500 12px var(--mono);letter-spacing:.12em;text-transform:uppercase">Fan</span>${fans.map(f => `<button class="btn${f===a.fan_mode?' sel':''}" data-fan="${id}" data-m="${esc(f)}" style="min-width:0;overflow:hidden;text-overflow:ellipsis">${esc(f.replace(/_/g, ' '))}</button>`).join('')}` : ''}</div></div>`;
+  const row2 = acRow2(id);
+  return `<div class="blk ${cls}${compact ? ' cmp' : ''}" style="min-width:0">
+    <div class="row" style="gap:8px"><button class="btn sq${off ? '' : ' sel'}" data-mode="${id}" data-m="${off ? acOnMode(id) : 'off'}" aria-label="AC power"${na ? ' disabled' : ''}>${svg('power')}</button><div class="lab"><div class="col" style="min-width:0"><b style="color:${col}">AC</b><span class="s" style="color:${off?'var(--text3)':col}">${esc(na?'Unavailable':actTxt)}</span></div></div>${stepper(id, off)}</div>
+    ${row2}</div>`;
 }
 /* status under the name: Off / Heating (On) / Run 1:59:59 — the countdown lives here, so the buttons never change size */
 /* 1.6.4: a floor thermostat that is on has two states — Heating (valve open) and Standby (set point reached, waiting) */
@@ -1473,7 +1494,7 @@ function checkHazards(){
   const id = hot[0]; const room = M.rooms.find(r => r.hazards.includes(id));
   const what = { moisture:'Water leak detected', smoke:'Smoke detected', gas:'Gas detected', carbon_monoxide:'CO detected', safety:'Safety alert' }[attr(id,'device_class')] || 'Alarm triggered';
   c.innerHTML = `<div class="dlg critical" style="width:720px"><div class="row">${svg('warn','width:40px;height:40px;color:var(--alert)')}<div class="col"><div class="s" style="color:#F0AFA3">Critical · ${fmtClock(haAt(Date.parse(S[id].last_changed)))}</div><div style="font-size:34px;font-weight:400">${what}</div><div class="s">${esc(room ? room.name + ' · ' : '')}${esc(NM(id))}</div></div></div>
-    <div class="row" style="gap:8px"><button class="btn danger" data-ack="${id}">Acknowledge</button></div></div>`;
+    <div class="row" style="gap:8px"><button class="btn danger" data-ak="${id}">Acknowledge</button></div></div>`;
   c.classList.add('show');
   if ($('night').classList.contains('show')) leaveNight();
 }
@@ -1655,6 +1676,13 @@ stage.addEventListener('click', (e) => {
     return; }
   if (d.relay) { const on = !!d.on; optimistic(d.relay, on ? 'on' : 'off'); call('homeassistant', on ? 'turn_on' : 'turn_off', {}, { entity_id:d.relay });
     const tid = 'timer.ssv_ufh_' + d.relay.split('.')[1]; if (!on && tOn(tid)) call('timer', 'cancel', {}, { entity_id:tid }); return; }
+  if (d.achome) { UI.acHome = UI.acHome === d.achome ? null : d.achome; if (!UI.acHome) UI.acOpen = null; clearTimeout(acT); if (UI.acHome) acT = setTimeout(() => { UI.acHome = null; UI.acOpen = null; render(); }, 15000); render(); return; }
+  if (d.acopen) { const same = UI.acOpen && UI.acOpen.id === d.acopen && UI.acOpen.k === d.ak; UI.acOpen = same ? null : { id:d.acopen, k:d.ak };
+    clearTimeout(acT); acT = setTimeout(() => { UI.acOpen = null; UI.acHome = null; render(); }, same ? 15000 : 8000); render(); return; }
+  if (d.acpick) { const id = d.acpick; UI.acOpen = null; clearTimeout(acT);
+    if (d.ak === 'm') { optimistic(id, d.m); call('climate', 'set_hvac_mode', { hvac_mode:d.m }, { entity_id:id }); }
+    else { optimistic(id, st(id).state, { fan_mode:d.m }); call('climate', 'set_fan_mode', { fan_mode:d.m }, { entity_id:id }); }
+    render(); return; }
   if (d.mode) { optimistic(d.mode, d.m); call('climate', 'set_hvac_mode', { hvac_mode:d.m }, { entity_id:d.mode }); return; }
   if (d.fan) { optimistic(d.fan, st(d.fan).state, { fan_mode:d.m }); call('climate', 'set_fan_mode', { fan_mode:d.m }, { entity_id:d.fan }); return; }
   if (d.cv) { call('cover', d.s, {}, { entity_id:d.cv }); return; }
@@ -1773,11 +1801,14 @@ function homeClimateCard(){
     else if (ac) { txt = { cooling:'Cooling', heating:'Heating', idle:'Idle', drying:'Drying', fan:'Fan' }[s.attributes.hvac_action] || MODE[s.state] || s.state; cls = /heat/.test(act) ? 'heat' : txt === 'Idle' ? 'amber' : 'cool'; }
     else { const h = s.attributes.hvac_action === 'heating'; txt = h ? 'Heating' : 'Standby'; cls = h ? 'heat' : 'amber'; }
     const col = { heat:'var(--heat)', cool:'var(--cool)', amber:'var(--amber)', dim:'var(--text2)' }[cls];
-    const modes = s.attributes.hvac_modes || []; const onMode = ac ? (modes.includes('cool') ? 'cool' : modes.find(m => m !== 'off') || 'cool') : (modes.includes('heat') ? 'heat' : modes.find(m => m !== 'off') || 'heat');
+    const modes = s.attributes.hvac_modes || []; if (ac && dom === 'climate' && !off) acSeen(x.id);
+    /* 1.9.5: power turns the AC back on in its last mode (was always Cool) */
+    const onMode = ac ? acOnMode(x.id) : (modes.includes('heat') ? 'heat' : modes.find(m => m !== 'off') || 'heat');
+    const acx = ac && dom === 'climate' && !na; const xo = acx && UI.acHome === x.id;
     const right = dom === 'climate'
       ? `<div class="row hcc" style="flex:none;gap:8px">${!ac && ufhPlain(x.id) ? '' : stepper(x.id, off)}<button class="btn sq${off ? '' : ' sel'}" data-mode="${x.id}" data-m="${off ? onMode : 'off'}" aria-label="${esc(x.label)} power"${na ? ' disabled' : ''}>${svg('power')}</button></div>`
       : `<button class="sw${off ? '' : ' on'}" data-hatoggle="${x.id}" aria-label="${esc(x.label)}"><i></i></button>`;
-    return (i ? '<div class="hr"></div>' : '') + `<div class="row hcr" style="height:72px" title="${esc(x.label)}">${svg(ac ? 'snow' : 'waves', 'width:24px;height:24px;flex:none;color:' + col)}<div class="col"><div class="n" style="font-size:18px">${esc(x.r.name)}</div><div class="s ${cls}"${cls === 'amber' ? ' style="color:var(--amber)"' : ''}>${esc(txt)}${t !== null ? ' · ' + fmtT(t) + '°' : ''}</div></div>${right}</div>`; }).join('');
+    return (i ? '<div class="hr"></div>' : '') + `<div class="row hcr" style="height:72px" title="${esc(x.label)}">${svg(ac ? 'snow' : 'waves', 'width:24px;height:24px;flex:none;color:' + col)}${acx ? `<button class="col" data-achome="${x.id}" style="background:none;border:0;padding:0;text-align:left;color:inherit;min-width:0">` : '<div class="col">'}<div class="n" style="font-size:18px">${esc(x.r.name)}</div><div class="s ${cls}"${cls === 'amber' ? ' style="color:var(--amber)"' : ''}>${acx ? '<span style="display:flex;align-items:center;gap:6px"><span style="overflow:hidden;text-overflow:ellipsis">' : ''}${esc(txt)}${t !== null ? ' · ' + fmtT(t) + '°' : ''}${acx ? '</span>' + svg('chevd', 'width:16px;height:16px;flex:none' + (xo ? ';transform:rotate(180deg)' : '')) + '</span>' : ''}</div>${acx ? '</button>' : '</div>'}${right}</div>${xo ? `<div class="blk cmp" style="background:none;border:0;padding:0 0 12px">${acRow2(x.id)}</div>` : ''}`; }).join('');
   return `<section class="card" aria-label="Climate" style="padding:24px">
     <div class="row"><div class="e" style="flex:1">Climate</div>${hasTab('climate') ? '<button class="s" data-tab="climate" style="background:none;border:0;color:var(--text2);padding:8px 0">All rooms ›</button>' : ''}</div>
     <div style="flex:1;min-height:0;display:flex;flex-direction:column;justify-content:${rows ? 'flex-start' : 'center'}">${rows || '<div class="empty">No climate zones</div>'}</div></section>`;
@@ -2233,7 +2264,7 @@ function viewRoom(){
   const cv = Array.from(new Set(avail(r.covers).concat(curtEnts().filter(id => labelRoom(id) === r))));
   const op = r.openings.filter(real), lk = avail(r.locks);
   const right = [];
-  if (ac.length || ht.length) right.push(`<section class="card" style="padding:16px 18px;gap:10px;flex:none"><div class="e">Climate</div>${ac.map(id => acBlock(id, false)).join('')}${ht.map(heatBlock).join('')}</section>`);
+  if (ac.length || ht.length) right.push(`<section class="card" style="padding:16px 18px;gap:10px;flex:none"><div class="e">Climate</div>${ac.map(id => acBlock(id)).join('')}${ht.map(heatBlock).join('')}</section>`);
   if (cv.length) { const pc = paged('rcv_' + r.id, cv, 1);
     right.push(`<div style="flex:none;display:flex;flex-direction:column;gap:8px">${pc.pager ? `<div class="row" style="gap:8px"><div class="e" style="flex:1">Curtains</div>${pc.pager}</div>` : ''}${pc.items.map(id => coverCard(id, r)).join('')}</div>`); }
   if (op.length || lk.length) right.push(`<section class="card" style="padding:6px 18px;gap:0;flex:none">${lk.map(id => { const lo = S[id].state === 'locked'; return `<div class="row" style="height:60px">${svg(lo ? 'lock' : 'unlock', `color:${lo ? 'var(--mint)' : 'var(--amber)'}`)}<div class="col"><div class="n" style="font-size:17px">${esc(NM(id))}</div></div><button class="btn f" data-lock="${id}" data-s="${lo ? 'unlock' : 'lock'}">${lo ? 'Unlock' : 'Lock'}</button></div>`; }).concat(op.slice(0, 4).map(id => `<div class="row" style="height:52px">${svg('door', `color:${isOpen(id) ? 'var(--amber)' : 'var(--text2)'}`)}<div class="col"><div class="n" style="font-size:17px">${esc(NM(id))}</div></div><span class="s ${isOpen(id) ? 'amber' : 'dim'}">${isOpen(id) ? 'Open · ' + since(id) : 'Closed'}</span></div>`)).join('<div class="hr"></div>')}</section>`);
