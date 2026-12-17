@@ -481,7 +481,10 @@ const byHome = (list) => { const h = list.filter(id => has(id, 'home')); return 
 const pickMain = (list) => { const hh = byHome(list); if (hh) return hh; const m = list.filter(isMain); return m.length ? m : (list.length ? [list.slice().sort(lightSort)[0]] : []); };
 const own = M.roomLights.filter(id => lightRank(id) === 0 && (has(id, 'home') || !/wardrobe/i.test(attr(id, 'friendly_name') || '')));
 const balcAll = M.roomLights.filter(id => lightRank(id) === 1), balc = byHome(balcAll) || balcAll;
-const groups = [{ name: 'Main', icon: 'bulb', ids: pickMain(own) }, { name: 'Balcony', icon: 'balcony', ids: balc }]
+/* 1.9.8: the room's cove lighting gets its own button right after Main (lights named "… Cove") */
+const isCove = (id) => /\bcove\b/i.test(attr(id, 'friendly_name') || '');
+const cove = own.filter(isCove);
+const groups = [{ name: 'Main', icon: 'bulb', ids: pickMain(own.filter(id => !isCove(id))) }, { name: 'Cove', icon: 'cove', ids: cove }, { name: 'Balcony', icon: 'balcony', ids: balc }]
   .concat(Object.values(M.att).map(x => ({ name: x.z.name, icon: zoneIcon(x.z), ids: pickMain(x.lights) }))).filter(g => g.ids.length);
 const btns = pills([], groups).split('</button>').filter(Boolean).map(x => x + '</button>');
 /* scenes after the lights: order and number of places from the SSV Dashboard page (this panel) */
