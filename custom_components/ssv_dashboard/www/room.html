@@ -670,8 +670,9 @@ function alignRows(){
   v.querySelectorAll('.card .row.eq, .card .row.runs').forEach(r => { const k = r.children.length; const ok = n > 1 && k === n;
     r.classList.remove('k1', 'k2', 'k3', 'k4'); r.classList.toggle('runs', ok); r.classList.toggle('eq', !ok);
     if (ok) { r.classList.add('k' + k); r.style.setProperty('--k', k); } });
-  /* the set point group is as wide as the last button of the AC mode row, wherever it ends up */
-  const ref = v.querySelector('.card.ac .row.eq > :last-child, .card.ac .row.runs > :last-child'); const w = ref ? ref.offsetWidth : 0;
+  /* 1.9.6: the set point group is as wide as the last TWO buttons of the AC mode row (was one: 27.5° did not fit) */
+  const ref = v.querySelector('.card.ac .row.eq > :last-child, .card.ac .row.runs > :last-child'); const prev = ref && ref.previousElementSibling;
+  const w = ref ? (prev ? Math.round(ref.getBoundingClientRect().right - prev.getBoundingClientRect().left) : ref.offsetWidth) : 0;
   v.querySelectorAll('.stp3').forEach(e => { e.style.width = w > 100 ? w + 'px' : ''; });
 }
 function tick(){
