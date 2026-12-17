@@ -170,7 +170,7 @@ button{font:inherit;color:inherit;cursor:pointer;margin:0}
 .blk .btn{background:rgba(7,11,16,.45);border-color:#26333F;font-size:13px;padding:0 8px;min-width:0}
 .blk .btn.sel{background:var(--mint);border-color:var(--mint);color:#0A2018}
 .blk .btn.dim{color:#5E6E7E;border-color:#1A242E}
-.blk.cmp{gap:8px;padding:10px 12px}.blk.cmp .acg .btn{height:44px}
+.blk.cmp{gap:8px;padding:12px}.blk.cmp .acg .btn{height:44px}
 .lab{display:flex;align-items:center;gap:10px;flex:1;min-width:0}
 .lab b{font:600 13px var(--mono);letter-spacing:.1em;text-transform:uppercase;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 /* 1.6.8: block label in two lines — what (Floor heat / AC) and its state — so the state never gets cut by the buttons */
@@ -983,6 +983,8 @@ function paged(key, items, per){
 function pinnedScenes(){ return avail(M.g.scenes).slice().sort(sceneCmp).filter(id => hasLabel(id, ['home'])).slice(0, SET.homeScenes); }
 function sceneActive(id){ return UI.lastScene === id && Date.now() - UI.lastSceneAt < 30*60000; }
 
+/* 1.9.6: height of the bottom row on the 10″ Home (Climate | status): AC row + its Mode / Fan row + one more row */
+const HOME_LOW = 300;
 function viewHome(){
   const pins = safe(pinnedScenes, []); const all = avail(M.g.scenes);
   const aw = safe(awayOnHome, []);   /* 1.7.0: at most 6 buttons in the row: house scenes, then the pinned scenes, then All off */
@@ -991,9 +993,10 @@ function viewHome(){
   /* 1.7.0: scenes are made and changed on the Scenes tab, not from Home */
   return `<div class="vw">
     <div style="display:grid;grid-template-columns:repeat(${btns.length},minmax(0,1fr));gap:12px">${btns.join('')}</div>
-    <div style="flex:1;min-height:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px">
-      <div style="display:flex;flex-direction:column;gap:16px;min-height:0"><div style="flex:1;min-height:0;display:grid">${safe(() => homeLights(4))}</div><div style="flex:none;display:grid">${safe(homeClimateCard)}</div></div>
-      <div style="display:grid;grid-template-rows:minmax(0,1fr) 216px;gap:16px;min-height:0">${safe(homeHouse, '<div></div>')}${safe(homeStatus, '<div></div>')}</div>
+    <!-- 1.9.6: one 2×2 grid, so the left and right cards meet on the same lines; the bottom row has a fixed height (HOME_LOW) -->
+    <div style="flex:1;min-height:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:minmax(0,1fr) ${HOME_LOW}px;gap:16px">
+      <div style="min-height:0;display:grid">${safe(() => homeLights(3))}</div><div style="min-height:0;display:grid">${safe(homeHouse, '<div></div>')}</div>
+      <div style="min-height:0;display:grid">${safe(homeClimateCard)}</div><div style="min-height:0;display:grid">${safe(homeStatus, '<div></div>')}</div>
     </div></div>`;
 }
 function sceneIcon(id){ const n = NM(id).toLowerCase(); return /night|sleep/.test(n) ? 'moon' : /movie|tv|cinema/.test(n) ? 'camera' : /away|leave/.test(n) ? 'door' : /off/.test(n) ? 'power' : 'scene'; }
@@ -1258,7 +1261,8 @@ function climateCard(r){
   /* floor heating: name · state, set point (thermostat only), power; its schedule below, if there is one. No Run timers */
   ht.slice(0, ac.length ? 1 : 3).forEach(id => blocks.push(heatBlock(id)));
   const tight = ac.length > 0 && ht.length > 0 || blocks.length > 2;   /* AC + floor heating: tighter so both fit in the card */
-  return `<div class="card" style="padding:${tight ? '12px 20px;gap:8px' : '20px'}">
+  /* 1.9.6: one padding for every Climate card, so the names, temperatures and first rows of buttons line up across the page */
+  return `<div class="card" style="padding:12px 20px;gap:8px">
     <div class="row"><div class="col"><div class="e w">${esc(r.name)}</div><div class="s">${esc(r.floorName)}</div></div>
       <div class="row" style="flex:none;gap:16px;align-items:baseline">${t!=null?`<div class="rt">${fmtT(t)}<span>°C</span></div>`:''}${h!=null?`<div class="rh">${h}<span>%</span></div>`:''}</div></div>
     ${blocks.join('')}</div>`;
@@ -1676,9 +1680,8 @@ stage.addEventListener('click', (e) => {
     return; }
   if (d.relay) { const on = !!d.on; optimistic(d.relay, on ? 'on' : 'off'); call('homeassistant', on ? 'turn_on' : 'turn_off', {}, { entity_id:d.relay });
     const tid = 'timer.ssv_ufh_' + d.relay.split('.')[1]; if (!on && tOn(tid)) call('timer', 'cancel', {}, { entity_id:tid }); return; }
-  if (d.achome) { UI.acHome = UI.acHome === d.achome ? null : d.achome; if (!UI.acHome) UI.acOpen = null; clearTimeout(acT); if (UI.acHome) acT = setTimeout(() => { UI.acHome = null; UI.acOpen = null; render(); }, 15000); render(); return; }
   if (d.acopen) { const same = UI.acOpen && UI.acOpen.id === d.acopen && UI.acOpen.k === d.ak; UI.acOpen = same ? null : { id:d.acopen, k:d.ak };
-    clearTimeout(acT); acT = setTimeout(() => { UI.acOpen = null; UI.acHome = null; render(); }, same ? 15000 : 8000); render(); return; }
+    clearTimeout(acT); acT = setTimeout(() => { UI.acOpen = null; render(); }, same ? 15000 : 8000); render(); return; }
   if (d.acpick) { const id = d.acpick; UI.acOpen = null; clearTimeout(acT);
     if (d.ak === 'm') { optimistic(id, d.m); call('climate', 'set_hvac_mode', { hvac_mode:d.m }, { entity_id:id }); }
     else { optimistic(id, st(id).state, { fan_mode:d.m }); call('climate', 'set_fan_mode', { fan_mode:d.m }, { entity_id:id }); }
@@ -1790,7 +1793,11 @@ function labelTemp(r){
 }
 function homeClimateCard(){
   /* 1.6.8: icon (waves = floor heating, snow = AC) · room · real state (Heating / Standby / Cool…) · room temp; power + set point on the right */
-  const rows = homeClimateItems().slice(0, 3).map((x, i) => { const s = st(x.id); const dom = x.id.split('.')[0]; const na = !real(x.id);
+  /* 1.9.6: Mode / Fan of an AC always shown under its row; as many rows as fit in HOME_LOW (AC 124 px, others 72 px) */
+  const isAcRow = (x) => x.fn === 'ac' && x.id.startsWith('climate.') && real(x.id);
+  let room = HOME_LOW - 92; const items = [];
+  homeClimateItems().forEach(x => { const h = (isAcRow(x) ? 124 : 72) + (items.length ? 1 : 0); if (!items.length || h <= room) { if (h <= room || !items.length) { items.push(x); room -= h; } } else room = -1; });
+  const rows = items.map((x, i) => { const s = st(x.id); const dom = x.id.split('.')[0]; const na = !real(x.id);
     const off = na || (dom === 'climate' ? s.state === 'off' : s.state !== 'on');
     let t = labelTemp(x.r); if (t === null) { const v = attr(x.id, 'current_temperature'); if (v !== null && v !== undefined) t = v; }
     const act = s.attributes.hvac_action || s.state; const ac = x.fn === 'ac';
@@ -1804,11 +1811,11 @@ function homeClimateCard(){
     const modes = s.attributes.hvac_modes || []; if (ac && dom === 'climate' && !off) acSeen(x.id);
     /* 1.9.5: power turns the AC back on in its last mode (was always Cool) */
     const onMode = ac ? acOnMode(x.id) : (modes.includes('heat') ? 'heat' : modes.find(m => m !== 'off') || 'heat');
-    const acx = ac && dom === 'climate' && !na; const xo = acx && UI.acHome === x.id;
+    const acx = ac && dom === 'climate' && !na;
     const right = dom === 'climate'
       ? `<div class="row hcc" style="flex:none;gap:8px">${!ac && ufhPlain(x.id) ? '' : stepper(x.id, off)}<button class="btn sq${off ? '' : ' sel'}" data-mode="${x.id}" data-m="${off ? onMode : 'off'}" aria-label="${esc(x.label)} power"${na ? ' disabled' : ''}>${svg('power')}</button></div>`
       : `<button class="sw${off ? '' : ' on'}" data-hatoggle="${x.id}" aria-label="${esc(x.label)}"><i></i></button>`;
-    return (i ? '<div class="hr"></div>' : '') + `<div class="row hcr" style="height:72px" title="${esc(x.label)}">${svg(ac ? 'snow' : 'waves', 'width:24px;height:24px;flex:none;color:' + col)}${acx ? `<button class="col" data-achome="${x.id}" style="background:none;border:0;padding:0;text-align:left;color:inherit;min-width:0">` : '<div class="col">'}<div class="n" style="font-size:18px">${esc(x.r.name)}</div><div class="s ${cls}"${cls === 'amber' ? ' style="color:var(--amber)"' : ''}>${acx ? '<span style="display:flex;align-items:center;gap:6px"><span style="overflow:hidden;text-overflow:ellipsis">' : ''}${esc(txt)}${t !== null ? ' · ' + fmtT(t) + '°' : ''}${acx ? '</span>' + svg('chevd', 'width:16px;height:16px;flex:none' + (xo ? ';transform:rotate(180deg)' : '')) + '</span>' : ''}</div>${acx ? '</button>' : '</div>'}${right}</div>${xo ? `<div class="blk cmp" style="background:none;border:0;padding:0 0 12px">${acRow2(x.id)}</div>` : ''}`; }).join('');
+    return (i ? '<div class="hr"></div>' : '') + `<div class="row hcr" style="height:72px" title="${esc(x.label)}">${svg(ac ? 'snow' : 'waves', 'width:24px;height:24px;flex:none;color:' + col)}<div class="col"><div class="n" style="font-size:18px">${esc(x.r.name)}</div><div class="s ${cls}"${cls === 'amber' ? ' style="color:var(--amber)"' : ''}>${esc(txt)}${t !== null ? ' · ' + fmtT(t) + '°' : ''}</div></div>${right}</div>${acx ? `<div class="blk cmp" style="background:none;border:0;padding:0 0 8px">${acRow2(x.id)}</div>` : ''}`; }).join('');
   return `<section class="card" aria-label="Climate" style="padding:24px">
     <div class="row"><div class="e" style="flex:1">Climate</div>${hasTab('climate') ? '<button class="s" data-tab="climate" style="background:none;border:0;color:var(--text2);padding:8px 0">All rooms ›</button>' : ''}</div>
     <div style="flex:1;min-height:0;display:flex;flex-direction:column;justify-content:${rows ? 'flex-start' : 'center'}">${rows || '<div class="empty">No climate zones</div>'}</div></section>`;
