@@ -474,7 +474,7 @@ safe(() => { if (M.ac){ const s = st(M.ac); const off = s.state === 'off'; const
       <div class="row eq">${modes.map(m => `<button class="btn${s.state === m ? ' sel' : ''}" data-mode="${M.ac}" data-m="${m}">${m === 'heat_cool' ? 'Auto' : m}</button>`).join('')}</div>
       ${fans.length ? `<div class="row eq">${fans.map(f => `<button class="btn${!off && fan === f ? ' sel' : ''}${off ? ' dim' : ''}" data-fan="${M.ac}" data-f="${esc(f)}">${svg('fan', 'width:16px;height:16px')}${esc(FAN_NAME[String(f).toLowerCase()] || f)}</button>`).join('')}</div>` : ''}</div>`); } });
 safe(() => { const z = Object.values(M.att).find(x => x.ufh); const id = M.ufh || (z && z.ufh); if (id) out.push(ufhCard(id, 'Floor heating', null, M.ufh ? '' : z.z.name)); });   /* 1.6.6: the same card as on WC */
-safe(() => { /* up to 4 buttons: Main of the room, Balcony, Main of each attached room, then scenes with this room's labels.
+safe(() => { /* up to 4 buttons: Main of the room, Cove, Balcony, then scenes with this room's labels.
    Label 'home' picks lights explicitly; without it the automatic rule applies. Other lights live on the Light tab */
 const isMain = (id) => /\bmain\b/i.test(attr(id, 'friendly_name') || '') || ['chandelier', 'downlight', 'track', 'ceiling'].includes(lightIcon(id));
 const byHome = (list) => { const h = list.filter(id => has(id, 'home')); return h.length ? h : null; };
@@ -484,8 +484,8 @@ const balcAll = M.roomLights.filter(id => lightRank(id) === 1), balc = byHome(ba
 /* 1.9.8: the room's cove lighting gets its own button right after Main (lights named "… Cove") */
 const isCove = (id) => /\bcove\b/i.test(attr(id, 'friendly_name') || '');
 const cove = own.filter(isCove);
-const groups = [{ name: 'Main', icon: 'bulb', ids: pickMain(own.filter(id => !isCove(id))) }, { name: 'Cove', icon: 'cove', ids: cove }, { name: 'Balcony', icon: 'balcony', ids: balc }]
-  .concat(Object.values(M.att).map(x => ({ name: x.z.name, icon: zoneIcon(x.z), ids: pickMain(x.lights) }))).filter(g => g.ids.length);
+const groups = [{ name: 'Main', icon: 'bulb', ids: pickMain(own.filter(id => !isCove(id))) }, { name: 'Cove', icon: 'cove', ids: cove }, { name: 'Balcony', icon: 'balcony', ids: balc }].filter(g => g.ids.length);
+/* 1.9.8: no WC (attached room) light buttons on Home — those lights live on the WC tab; Home is Main · Cove · Balcony, then scenes */
 const btns = pills([], groups).split('</button>').filter(Boolean).map(x => x + '</button>');
 /* scenes after the lights: order and number of places from the SSV Dashboard page (this panel) */
 const SC = (CFG && CFG.scenes) || {}; const ord = Array.isArray(SC.order) ? SC.order : []; const rk = (id) => { const i = ord.indexOf(id); return i < 0 ? 1e6 : i; };
