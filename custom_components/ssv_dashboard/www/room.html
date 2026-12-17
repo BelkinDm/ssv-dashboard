@@ -485,7 +485,8 @@ const balcAll = M.roomLights.filter(id => lightRank(id) === 1), balc = byHome(ba
 const isCove = (id) => /\bcove\b/i.test(attr(id, 'friendly_name') || '');
 const cove = own.filter(isCove);
 const groups = [{ name: 'Main', icon: 'bulb', ids: pickMain(own.filter(id => !isCove(id))) }, { name: 'Cove', icon: 'cove', ids: cove }, { name: 'Balcony', icon: 'balcony', ids: balc }]
-  .concat(Object.values(M.att).map(x => ({ name: x.z.name, icon: zoneIcon(x.z), ids: pickMain(x.lights) }))).filter(g => g.ids.length);
+  /* 1.9.8: Cove takes the place of the WC button (WC lights stay on the WC tab) */
+  .concat(Object.entries(M.att).filter(([k]) => !(cove.length && k === 'wc')).map(([, x]) => ({ name: x.z.name, icon: zoneIcon(x.z), ids: pickMain(x.lights) }))).filter(g => g.ids.length);
 const btns = pills([], groups).split('</button>').filter(Boolean).map(x => x + '</button>');
 /* scenes after the lights: order and number of places from the SSV Dashboard page (this panel) */
 const SC = (CFG && CFG.scenes) || {}; const ord = Array.isArray(SC.order) ? SC.order : []; const rk = (id) => { const i = ord.indexOf(id); return i < 0 ? 1e6 : i; };
