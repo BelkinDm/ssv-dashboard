@@ -1268,16 +1268,12 @@ function climateCard(r){
    OFF is not a mode any more: power turns the AC off, or back on in its last mode. Options come from hvac_modes / fan_modes. */
 const FAN_NAME = { auto:'Auto', low:'Low', mid:'Mid', middle:'Mid', medium:'Mid', high:'High', quiet:'Quiet', turbo:'Turbo', silent:'Quiet', strong:'High' };
 const fanName = (f) => FAN_NAME[String(f).toLowerCase()] || String(f).replace(/_/g, ' ');
-const AC_LAST = {}; let acT = null;
+const AC_LAST = store.get('ac_last', {}); let acT = null;
+function acSeen(id){ const m = st(id).state; if (MODE[m] && m !== 'off' && AC_LAST[id] !== m) { AC_LAST[id] = m; store.set('ac_last', AC_LAST); } }
 const acModes = (id) => (attr(id, 'hvac_modes') || []).filter(m => m !== 'off' && MODE[m]).slice(0, 5);
 function acOnMode(id){ const m = acModes(id); return m.includes(AC_LAST[id]) ? AC_LAST[id] : m.includes('cool') ? 'cool' : m[0] || 'cool'; }
-function acBlock(id, compact){
-  const s = st(id); const a = s.attributes; const na = !real(id);
-  const mode = s.state; const off = mode === 'off' || na; const act = a.hvac_action || mode;
-  if (!off && MODE[mode]) AC_LAST[id] = mode;
-  const cls = off ? '' : /heat/.test(act) || mode === 'heat' ? 'heat' : 'cool';
-  const col = cls === 'cool' ? 'var(--cool)' : cls === 'heat' ? 'var(--heat)' : 'var(--soft)';
-  const actTxt = { cooling:'Cooling', heating:'Heating', idle:'Idle', drying:'Drying', fan:'Fan', off:'Off' }[a.hvac_action] || MODE[mode] || mode;
+function acRow2(id){
+  const s = st(id); const a = s.attributes; const na = !real(id); const mode = s.state; const off = mode === 'off' || na;
   const modes = acModes(id); const fans = (a.fan_modes || []).slice(0, 5);
   const open = UI.acOpen && UI.acOpen.id === id ? UI.acOpen.k : null;
   const grid = (n, inner) => `<div class="acg" style="display:grid;grid-template-columns:repeat(${Math.max(n, 1)},minmax(0,1fr));gap:6px">${inner}</div>`;
@@ -1288,6 +1284,16 @@ function acBlock(id, compact){
   else if (open === 'f' && fans.length) row2 = grid(fans.length, fans.map(f => opt('f', f, fanName(f), f === a.fan_mode)).join(''));
   else row2 = (modes.length || fans.length) ? grid((modes.length ? 1 : 0) + (fans.length ? 1 : 0),
     (modes.length ? pick('m', MODE[off ? acOnMode(id) : mode] || mode) : '') + (fans.length ? pick('f', 'Fan · ' + (a.fan_mode != null ? fanName(a.fan_mode) : '--')) : '')) : '';
+  return row2;
+}
+function acBlock(id, compact){
+  const s = st(id); const a = s.attributes; const na = !real(id);
+  const mode = s.state; const off = mode === 'off' || na; const act = a.hvac_action || mode;
+  if (!off) acSeen(id);
+  const cls = off ? '' : /heat/.test(act) || mode === 'heat' ? 'heat' : 'cool';
+  const col = cls === 'cool' ? 'var(--cool)' : cls === 'heat' ? 'var(--heat)' : 'var(--soft)';
+  const actTxt = { cooling:'Cooling', heating:'Heating', idle:'Idle', drying:'Drying', fan:'Fan', off:'Off' }[a.hvac_action] || MODE[mode] || mode;
+  const row2 = acRow2(id);
   return `<div class="blk ${cls}${compact ? ' cmp' : ''}" style="min-width:0">
     <div class="row" style="gap:8px"><button class="btn sq${off ? '' : ' sel'}" data-mode="${id}" data-m="${off ? acOnMode(id) : 'off'}" aria-label="AC power"${na ? ' disabled' : ''}>${svg('power')}</button><div class="lab"><div class="col" style="min-width:0"><b style="color:${col}">AC</b><span class="s" style="color:${off?'var(--text3)':col}">${esc(na?'Unavailable':actTxt)}</span></div></div>${stepper(id, off)}</div>
     ${row2}</div>`;
@@ -1670,8 +1676,9 @@ stage.addEventListener('click', (e) => {
     return; }
   if (d.relay) { const on = !!d.on; optimistic(d.relay, on ? 'on' : 'off'); call('homeassistant', on ? 'turn_on' : 'turn_off', {}, { entity_id:d.relay });
     const tid = 'timer.ssv_ufh_' + d.relay.split('.')[1]; if (!on && tOn(tid)) call('timer', 'cancel', {}, { entity_id:tid }); return; }
+  if (d.achome) { UI.acHome = UI.acHome === d.achome ? null : d.achome; if (!UI.acHome) UI.acOpen = null; clearTimeout(acT); if (UI.acHome) acT = setTimeout(() => { UI.acHome = null; UI.acOpen = null; render(); }, 15000); render(); return; }
   if (d.acopen) { const same = UI.acOpen && UI.acOpen.id === d.acopen && UI.acOpen.k === d.ak; UI.acOpen = same ? null : { id:d.acopen, k:d.ak };
-    clearTimeout(acT); if (!same) acT = setTimeout(() => { UI.acOpen = null; render(); }, 8000); render(); return; }
+    clearTimeout(acT); acT = setTimeout(() => { UI.acOpen = null; UI.acHome = null; render(); }, same ? 15000 : 8000); render(); return; }
   if (d.acpick) { const id = d.acpick; UI.acOpen = null; clearTimeout(acT);
     if (d.ak === 'm') { optimistic(id, d.m); call('climate', 'set_hvac_mode', { hvac_mode:d.m }, { entity_id:id }); }
     else { optimistic(id, st(id).state, { fan_mode:d.m }); call('climate', 'set_fan_mode', { fan_mode:d.m }, { entity_id:id }); }
@@ -1794,11 +1801,14 @@ function homeClimateCard(){
     else if (ac) { txt = { cooling:'Cooling', heating:'Heating', idle:'Idle', drying:'Drying', fan:'Fan' }[s.attributes.hvac_action] || MODE[s.state] || s.state; cls = /heat/.test(act) ? 'heat' : txt === 'Idle' ? 'amber' : 'cool'; }
     else { const h = s.attributes.hvac_action === 'heating'; txt = h ? 'Heating' : 'Standby'; cls = h ? 'heat' : 'amber'; }
     const col = { heat:'var(--heat)', cool:'var(--cool)', amber:'var(--amber)', dim:'var(--text2)' }[cls];
-    const modes = s.attributes.hvac_modes || []; const onMode = ac ? (modes.includes('cool') ? 'cool' : modes.find(m => m !== 'off') || 'cool') : (modes.includes('heat') ? 'heat' : modes.find(m => m !== 'off') || 'heat');
+    const modes = s.attributes.hvac_modes || []; if (ac && dom === 'climate' && !off) acSeen(x.id);
+    /* 1.9.5: power turns the AC back on in its last mode (was always Cool) */
+    const onMode = ac ? acOnMode(x.id) : (modes.includes('heat') ? 'heat' : modes.find(m => m !== 'off') || 'heat');
+    const acx = ac && dom === 'climate' && !na; const xo = acx && UI.acHome === x.id;
     const right = dom === 'climate'
       ? `<div class="row hcc" style="flex:none;gap:8px">${!ac && ufhPlain(x.id) ? '' : stepper(x.id, off)}<button class="btn sq${off ? '' : ' sel'}" data-mode="${x.id}" data-m="${off ? onMode : 'off'}" aria-label="${esc(x.label)} power"${na ? ' disabled' : ''}>${svg('power')}</button></div>`
       : `<button class="sw${off ? '' : ' on'}" data-hatoggle="${x.id}" aria-label="${esc(x.label)}"><i></i></button>`;
-    return (i ? '<div class="hr"></div>' : '') + `<div class="row hcr" style="height:72px" title="${esc(x.label)}">${svg(ac ? 'snow' : 'waves', 'width:24px;height:24px;flex:none;color:' + col)}<div class="col"><div class="n" style="font-size:18px">${esc(x.r.name)}</div><div class="s ${cls}"${cls === 'amber' ? ' style="color:var(--amber)"' : ''}>${esc(txt)}${t !== null ? ' · ' + fmtT(t) + '°' : ''}</div></div>${right}</div>`; }).join('');
+    return (i ? '<div class="hr"></div>' : '') + `<div class="row hcr" style="height:72px" title="${esc(x.label)}">${svg(ac ? 'snow' : 'waves', 'width:24px;height:24px;flex:none;color:' + col)}${acx ? `<button class="col" data-achome="${x.id}" style="background:none;border:0;padding:0;text-align:left;color:inherit;min-width:0">` : '<div class="col">'}<div class="n" style="font-size:18px">${esc(x.r.name)}</div><div class="s ${cls}"${cls === 'amber' ? ' style="color:var(--amber)"' : ''}>${acx ? '<span style="display:flex;align-items:center;gap:6px"><span style="overflow:hidden;text-overflow:ellipsis">' : ''}${esc(txt)}${t !== null ? ' · ' + fmtT(t) + '°' : ''}${acx ? '</span>' + svg('chevd', 'width:16px;height:16px;flex:none' + (xo ? ';transform:rotate(180deg)' : '')) + '</span>' : ''}</div>${acx ? '</button>' : '</div>'}${right}</div>${xo ? `<div class="blk cmp" style="background:none;border:0;padding:0 0 12px">${acRow2(x.id)}</div>` : ''}`; }).join('');
   return `<section class="card" aria-label="Climate" style="padding:24px">
     <div class="row"><div class="e" style="flex:1">Climate</div>${hasTab('climate') ? '<button class="s" data-tab="climate" style="background:none;border:0;color:var(--text2);padding:8px 0">All rooms ›</button>' : ''}</div>
     <div style="flex:1;min-height:0;display:flex;flex-direction:column;justify-content:${rows ? 'flex-start' : 'center'}">${rows || '<div class="empty">No climate zones</div>'}</div></section>`;
