@@ -1013,7 +1013,7 @@ function homeLights(max){
       <button class="col" data-goroom="${r.id}" style="background:none;border:0;padding:0;text-align:left;color:inherit"><div class="n">${esc(r.name)}</div><div class="s${on.length ? ' amber' : ' dim'}">${esc(sub)}</div></button>
       <button class="sw${on.length ? ' on' : ''}" data-homelights="${r.id}" aria-label="${esc(r.name)} lights"><i></i></button></div>`; }).join('');
   return `<section class="card" aria-label="Lights" style="padding:24px">
-    <div class="row"><div class="e" style="flex:1">Lights</div>${hasTab('lights') ? '<button class="s" data-tab="lights" style="background:none;border:0;color:var(--text2);padding:8px 0">All rooms ›</button>' : ''}</div>
+    <div class="row"><div class="e" style="flex:1">Lights</div>${hasTab('lights') ? '<button class="s" data-tab="lights" style="background:none;border:0;color:var(--text2);padding:8px 0;margin:-8px 0">All rooms ›</button>' : ''}</div>
     <div style="flex:1;min-height:0;display:flex;flex-direction:column;justify-content:${rows ? 'flex-start' : 'center'}">${rows || '<div class="empty">No lights</div>'}</div></section>`;
 }
 function homeHouse(){
@@ -1817,7 +1817,7 @@ function homeClimateCard(){
       : `<button class="sw${off ? '' : ' on'}" data-hatoggle="${x.id}" aria-label="${esc(x.label)}"><i></i></button>`;
     return (i ? '<div class="hr"></div>' : '') + `<div class="row hcr" style="height:72px" title="${esc(x.label)}">${svg(ac ? 'snow' : 'waves', 'width:24px;height:24px;flex:none;color:' + col)}<div class="col"><div class="n" style="font-size:18px">${esc(x.r.name)}</div><div class="s ${cls}"${cls === 'amber' ? ' style="color:var(--amber)"' : ''}>${esc(txt)}${t !== null ? ' · ' + fmtT(t) + '°' : ''}</div></div>${right}</div>${acx ? `<div class="blk cmp" style="background:none;border:0;padding:0 0 8px">${acRow2(x.id)}</div>` : ''}`; }).join('');
   return `<section class="card" aria-label="Climate" style="padding:24px">
-    <div class="row"><div class="e" style="flex:1">Climate</div>${hasTab('climate') ? '<button class="s" data-tab="climate" style="background:none;border:0;color:var(--text2);padding:8px 0">All rooms ›</button>' : ''}</div>
+    <div class="row"><div class="e" style="flex:1">Climate</div>${hasTab('climate') ? '<button class="s" data-tab="climate" style="background:none;border:0;color:var(--text2);padding:8px 0;margin:-8px 0">All rooms ›</button>' : ''}</div>
     <div style="flex:1;min-height:0;display:flex;flex-direction:column;justify-content:${rows ? 'flex-start' : 'center'}">${rows || '<div class="empty">No climate zones</div>'}</div></section>`;
 }
 const fnEnts = (fn, domains) => Object.keys(S).filter(id => domains.includes(id.split('.')[0]) && hasLabel(id, [fn]) && !hasLabel(id, SET.hideLabels) && show(id) && labelRoom(id));
@@ -1850,7 +1850,7 @@ function ufhHeatCard(z){
   const r = [];   /* floor heating has no Run timers: On / Off, set point and its schedule */
   const dur = S[tid] ? S[tid].attributes.duration : '';
   const b = (on, attr, icon, label) => `<button class="btn${on ? ' sel' : ' ghost'}" ${attr}="${id}" style="gap:8px;flex:${label ? '1 1 0' : 'none'};min-width:${label ? '0' : '56px'}">${icon}${label}</button>`;
-  return `<div class="card${off ? '' : ' heat'}${na ? ' na' : ''}" style="gap:10px">
+  return `<div class="card${off ? '' : ' heat'}${na ? ' na' : ''}" style="gap:10px;padding:12px 20px">
       <div class="row"><div class="col"><div class="e w">${esc(z.r.name)}</div><div class="s">Floor heating</div></div>${svg('waves', `width:30px;height:30px;color:${off ? 'var(--text2)' : 'var(--heat)'}`)}</div>
       <div style="flex:1;display:flex;align-items:center;justify-content:space-between;gap:16px">
         <div class="col" style="gap:6px"><div style="font-size:64px;font-weight:200;letter-spacing:-.04em;line-height:1;font-variant-numeric:tabular-nums">${cur != null ? fmtT(cur) : '--'}<span style="font-size:24px;color:var(--text2);margin-left:4px">°C</span></div><div class="s hst${off ? '' : ' heat'}" style="font-size:14px">${na ? 'Unavailable' : ufhStat(id, off, ufhPlain(id) ? 'On' : 'Heating')}</div></div>
@@ -1871,7 +1871,7 @@ function viewHeating(){
   const { items, pager } = paged('heating_' + F.cur, zones, 4);
   const cards = items.map(z => { if (z.ufh) return ufhHeatCard(z); const w = wallState(z.id);
     const b = (on, attr, icon, label) => `<button class="btn${on ? ' sel' : ' ghost'}" ${attr}="${z.id}" style="gap:8px;flex:${label ? '1 1 0' : 'none'};min-width:${label ? '0' : '56px'}">${icon}${label}</button>`;
-    return `<div class="card${w.off ? '' : ' heat'}${w.na ? ' na' : ''}" style="gap:10px">
+    return `<div class="card${w.off ? '' : ' heat'}${w.na ? ' na' : ''}" style="gap:10px;padding:12px 20px">
       <div class="row"><div class="col"><div class="e w">${esc(z.r.name)}</div><div class="s">Heated wall</div></div>${svg('hwall', `width:30px;height:30px;color:${w.off ? 'var(--text2)' : 'var(--heat)'}`)}</div>
       <div style="flex:1;display:flex;align-items:center;justify-content:space-between;gap:16px">
         <div class="col" style="gap:6px"><div style="font-size:64px;font-weight:200;letter-spacing:-.04em;line-height:1;font-variant-numeric:tabular-nums">${w.cur != null ? fmtT(w.cur) : '--'}<span style="font-size:24px;color:var(--text2);margin-left:4px">°C</span></div><div class="s hst${w.off ? '' : ' heat'}" style="font-size:14px">${stHtml(w)}</div></div>
@@ -2033,7 +2033,10 @@ function dayText(w){ const d = (w || []).flatMap(x => DPRE[x] || [x]); const k =
   if (k.length === 7) return 'Every day'; if (k.join() === DPRE.workday.join()) return 'Weekdays'; if (k.join() === DPRE.weekend.join()) return 'Weekend';
   return k.map(x => DAYS.find(y => y[0] === x)[1]).join(' '); }
 function timeText(t){ const m = /^(sunrise|sunset)(?:([+-])(\d\d):(\d\d))?/.exec(t || ''); if (m) { const off = m[3] ? (+m[3]) * 60 + (+m[4]) : 0; return (m[1] === 'sunrise' ? 'Sunrise' : 'Sunset') + (off ? ' ' + m[2] + fmtMin(off) : ''); } return (t || '').slice(0, 5); }
-function evOf(ts){ const a = (ts.actions || [])[0] || {}; const sd = a.service_data || {}; const off = /turn_off|close/.test(a.service || '') || sd.hvac_mode === 'off'; return { time: ts.start, on: !off, temp: sd.temperature }; }
+function evOf(ts){ const a = (ts.actions || [])[0] || {}; const sd = a.service_data || {}; const off = /turn_off|close/.test(a.service || '') || sd.hvac_mode === 'off'; return { time: ts.start, on: !off, temp: sd.temperature, mode: off ? null : (sd.hvac_mode || null) }; }
+/* 1.9.7: an AC in a schedule can be switched to any of its own modes (hvac_modes), not only Cool */
+const schAc = (id) => !!id && dmn(id) === 'climate' && devType(id).sub === 'AC';
+const schAcMode = (id, e) => { const m = acModes(id); return m.includes(e.mode) ? e.mode : (m.includes('cool') ? 'cool' : m[0] || 'cool'); };
 const evText = (e, id) => (id && S[id] ? evLabel(id, e) : (e.on ? 'On' : 'Off')) + (e.on && e.temp != null ? ' ' + e.temp + '°' : '');
 function schedChip(ids){
   loadSched(); const L = schFor(ids); if (!L.length) return '';
@@ -2094,16 +2097,16 @@ function devType(id){
   if (d === 'valve' || /irrigat|sprinkl|watering/.test(n)) return { ic: 'sprinkler', c: 'teal', sub: d === 'valve' ? 'Valve' : 'Watering', acts: d === 'valve' ? ['Open', 'Close'] : ['On', 'Off'] };
   if (L(['heated_wall'])) return { ic: 'hwall', c: 'heat', sub: 'Wall', acts: [d === 'climate' ? 'Heat' : 'On', 'Off'] };
   if (L(['ufh'])) return { ic: 'waves', c: 'heat', sub: 'Floor', acts: [d === 'climate' ? 'Heat' : 'On', 'Off'] };
-  if (d === 'climate') return climateKind(id) === 'ac' ? { ic: 'snow', c: 'cool', sub: 'AC', acts: ['Cool', 'Off'] } : { ic: 'flame', c: 'heat', sub: 'Heating', acts: ['Heat', 'Off'] };
+  if (d === 'climate') return climateKind(id) === 'ac' ? { ic: 'snow', c: 'cool', sub: 'AC', acts: ['On', 'Off'] } : { ic: 'flame', c: 'heat', sub: 'Heating', acts: ['Heat', 'Off'] };
   return { ic: 'power', c: 'grey', sub: d === 'fan' ? 'Fan' : 'Switch', acts: ['On', 'Off'] };
 }
 const devIcon = (id, size) => { const t = devType(id), c = TCOL[t.c], z = size || 44; return `<span class="dic" style="width:${z}px;height:${z}px;color:${c[0]};background:${c[1]}">${svg(t.ic)}</span>`; };
-const evLabel = (id, e) => { const a = id ? devType(id).acts : ['On', 'Off']; return e.on ? a[0] : a[1]; };
+const evLabel = (id, e) => { if (schAc(id) && e.on) return MODE[schAcMode(id, e)] || 'Cool'; const a = id ? devType(id).acts : ['On', 'Off']; return e.on ? a[0] : a[1]; };
 const edDefTemp = (id) => id && dmn(id) === 'climate' ? (attr(id, 'temperature') || 22) : null;
 function edNew(id){ const t = id || schEnts()[0] || null; ED = { eid: null, ent: t, days: DPRE.daily.slice(), ev: [{ time: '07:00', sun: '', off: 0, on: true, temp: edDefTemp(t) }, { time: '09:00', sun: '', off: 0, on: false, temp: edDefTemp(t) }] }; }
 function edLoad(eid){ const it = SCH.find(x => x.entity_id === eid); if (!it) return false; const t = schTarget(it);
   ED = { eid, ent: t, days: (it.weekdays || []).flatMap(x => DPRE[x] || [x]), ev: (it.timeslots || []).map(ts => { const e = evOf(ts); const m = /^(sunrise|sunset)(?:([+-])(\d\d):(\d\d))?/.exec(e.time || '');
-    return { time: m ? '07:00' : (e.time || '07:00').slice(0, 5), sun: m ? m[1] : '', off: m && m[2] ? (m[2] === '-' ? -1 : 1) * ((+m[3]) * 60 + (+m[4])) : 0, on: e.on, temp: e.temp != null ? e.temp : edDefTemp(t) }; }) }; return true; }
+    return { time: m ? '07:00' : (e.time || '07:00').slice(0, 5), sun: m ? m[1] : '', off: m && m[2] ? (m[2] === '-' ? -1 : 1) * ((+m[3]) * 60 + (+m[4])) : 0, on: e.on, temp: e.temp != null ? e.temp : edDefTemp(t), mode: e.mode }; }) }; return true; }
 /* 1.6.1: a re-render keeps where the lists were scrolled to (rooms in the device picker, the time list) */
 const SCROLLS = ['.pkrs', '.pkds', '.pkl', '#ov .dlg > div[style*="overflow:auto"]'];
 function keepScroll(skip){ const o = {}; SCROLLS.forEach(q => { const el = document.querySelector(q); if (el && !(skip || []).includes(q)) o[q] = [el.scrollTop, el.scrollLeft]; }); return () => SCROLLS.forEach(q => { const el = document.querySelector(q); if (el && o[q]) { el.scrollTop = o[q][0]; el.scrollLeft = o[q][1]; } }); }
@@ -2130,7 +2133,7 @@ function schEditor(skip){
   restore();
 }
 function edAction(e){ const id = ED.ent, d = dmn(id);
-  if (d === 'climate') return e.on ? { service: 'climate.set_temperature', entity_id: id, service_data: { temperature: e.temp, hvac_mode: climateKind(id) === 'ac' ? 'cool' : 'heat' } } : { service: 'climate.set_hvac_mode', entity_id: id, service_data: { hvac_mode: 'off' } };
+  if (d === 'climate') return e.on ? { service: 'climate.set_temperature', entity_id: id, service_data: { temperature: e.temp, hvac_mode: climateKind(id) === 'ac' ? schAcMode(id, e) : 'heat' } } : { service: 'climate.set_hvac_mode', entity_id: id, service_data: { hvac_mode: 'off' } };
   if (d === 'cover') return { service: e.on ? 'cover.open_cover' : 'cover.close_cover', entity_id: id, service_data: {} };
   if (d === 'valve') return { service: e.on ? 'valve.open_valve' : 'valve.close_valve', entity_id: id, service_data: {} };
   if (d === 'water_heater') return { service: e.on ? 'water_heater.turn_on' : 'water_heater.turn_off', entity_id: id, service_data: {} };
@@ -2166,7 +2169,7 @@ function schAct(a, d){
   if (P && a === 'pkroom') { P.room = d.v; return schEditor(['.pkds']); }   /* rooms stay where they were, the new room's devices from the top */
   if (a === 'pkdev') { ED.ent = d.id; ED.ev.forEach(x => { if (x.temp == null) x.temp = edDefTemp(d.id); }); ED.pk = null; return schEditor(); }
   if (P && a === 'pkv') { const x = ED.ev[P.i];
-    if (P.k === 'act') { x.on = d.v === '1'; if (x.temp == null) x.temp = edDefTemp(ED.ent); }
+    if (P.k === 'act') { x.on = d.v !== '0'; if (x.on && d.v !== '1') x.mode = d.v; if (x.temp == null) x.temp = edDefTemp(ED.ent); }
     else if (P.k === 'mode') { x.sun = d.v; if (!d.v) x.off = 0; }
     else if (P.k === 'off') x.off = +d.v;
     ED.pk = null; return schEditor(); }
@@ -2232,7 +2235,8 @@ function pkHtml(){
       <div class="tpa"><button class="btn ghost" data-sch="pkclose">Cancel</button><button class="btn ghost" data-sch="tpc">Clear</button><button class="btn sel" data-sch="tps"${done ? '' : ' disabled'}>${done ? 'Set ' + P.v.h + ':' + P.v.m : 'Set'}</button></div>`;
   } else {
     const e = ED.ev[P.i]; let title, opts, cur, cols = 1;
-    if (P.k === 'act') { const a = ED.ent ? devType(ED.ent).acts : ['On', 'Off']; title = 'Action'; opts = [['1', a[0]], ['0', a[1]]]; cur = e.on ? '1' : '0'; }
+    if (P.k === 'act' && schAc(ED.ent)) { title = 'Action'; opts = acModes(ED.ent).map(m => [m, MODE[m] || m]).concat([['0', 'Off']]); cur = e.on ? schAcMode(ED.ent, e) : '0'; }
+    else if (P.k === 'act') { const a = ED.ent ? devType(ED.ent).acts : ['On', 'Off']; title = 'Action'; opts = [['1', a[0]], ['0', a[1]]]; cur = e.on ? '1' : '0'; }
     else if (P.k === 'mode') { title = 'Start'; opts = [['', 'Time'], ['sunrise', 'Sunrise'], ['sunset', 'Sunset']]; cur = e.sun || ''; }
     else { title = (e.sun === 'sunrise' ? 'Sunrise' : 'Sunset') + ' · shift'; opts = [-120, -90, -60, -45, -30, -15, 0, 15, 30, 45, 60, 90, 120].map(o => [String(o), o ? (o > 0 ? '+' : '−') + fmtMin(Math.abs(o)) : 'Exact']); cur = String(e.off || 0); cols = 4; }
     body = `<div class="pkh"><b>${esc(title)}</b></div><div class="pkl" style="grid-template-columns:repeat(${cols},minmax(0,1fr))">${opts.map(([v, l]) => `<button class="pko${v === cur ? ' cur' : ''}" data-sch="pkv" data-v="${esc(v)}">${esc(l)}${v === cur ? svg('check') : ''}</button>`).join('')}</div>`;
