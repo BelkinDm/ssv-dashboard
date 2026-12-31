@@ -617,7 +617,7 @@ const NM = (id) => (M && M.names[id]) || cleanName(id);
 /* ===== Intercom: label Doorbell on the intercom DEVICE (or on its entities) =====
    sensor *call_state* -> Idle / Ringing / On call; ringing opens a popup and takes a snapshot
    switch *door* / *relay* or lock -> Open buttons; image *snapshot* or camera -> picture
-   button *snapshot* / *reject* / *hangup* -> call controls */
+   button *snapshot* / *answer* / *reject* / *hangup* -> call controls (Answer: phone) */
 const DBC = { t: 0, v: [] };
 function doorbells(){
   const devs = {};
@@ -634,7 +634,7 @@ function doorbells(){
       name: x.name || cleanName(x.ids[0]),
       state: f('sensor', /call_state/) || f('sensor', /call/),
       cam: f('camera'), img: f('image', /snapshot/) || f('image'),
-      snap: f('button', /snapshot/), reject: f('button', /reject|decline/), hangup: f('button', /hang_?up/),
+      snap: f('button', /snapshot/), answer: f('button', /answer|accept/), reject: f('button', /reject|decline/), hangup: f('button', /hang_?up/),
       doors: x.ids.filter(id => dmn(id) === 'lock' || (dmn(id) === 'switch' && /door|relay|gate|lock/.test(id))).sort((a, b) => a.localeCompare(b, undefined, { numeric: true })),
     });
   }).filter(x => x.state || x.doors.length);
@@ -652,15 +652,18 @@ function dbAttachCams(list){
   (list || []).forEach((x, i) => { if (!x.cam && cams.length) x.cam = cams[Math.min(i, cams.length - 1)]; });
   return list;
 }
-let rtcEl = null, rtcLoading = false;
+let rtcEl = null, rtcLoading = false, rtcFail = false;
+/* 1.9.9: without the WebRTC Camera integration (or when its script does not load) the picture is the camera's own stream from HA */
+function rtcOk(){ if (rtcFail) return false; const h = rtcHass(); const c = h && h.config && h.config.components; return !!h && (!c || c.includes('webrtc')); }
+const camStream = (id) => `/api/camera_proxy_stream/${id}?token=${encodeURIComponent(attr(id, 'access_token') || '')}`;
 function rtcHass(){ try { const ha = haHost(); return ha && ha.hass; } catch(e){ return null; } }
-function dbRtcSlot(x){ return '<div style="flex:1;min-height:0;border-radius:16px;overflow:hidden;background:#000;position:relative"><div class="rtcslot" style="position:absolute;inset:0"></div></div>'; }
+function dbRtcSlot(x){ return '<div class="dbv" style="flex:1;min-height:0;border-radius:16px;overflow:hidden;background:#000;position:relative"><div class="rtcslot" style="position:absolute;inset:0"></div></div>'; }
 function mountRtc(){
   const slots = document.querySelectorAll('.rtcslot');
   if (!slots.length) { if (rtcEl && rtcEl.parentNode) rtcEl.parentNode.removeChild(rtcEl); return; }
   const hass = rtcHass(); if (!hass) return;
   if (!customElements.get('webrtc-camera')) {
-    if (!rtcLoading) { rtcLoading = true; const s = document.createElement('script'); s.type = 'module'; s.src = '/webrtc/webrtc-camera.js'; s.onload = () => customElements.whenDefined('webrtc-camera').then(() => mountRtc()); document.head.appendChild(s); }
+    if (!rtcLoading) { rtcLoading = true; const s = document.createElement('script'); s.type = 'module'; s.src = '/webrtc/webrtc-camera.js'; s.onload = () => customElements.whenDefined('webrtc-camera').then(() => mountRtc()); s.onerror = () => { rtcFail = true; schedule(); }; document.head.appendChild(s); }
     return;
   }
   if (!rtcEl) {
@@ -673,8 +676,8 @@ function mountRtc(){
   const slot = slots[slots.length - 1];
   if (rtcEl.parentNode !== slot) slot.appendChild(rtcEl);
 }
-function dbPic(x){ if (x.cam && real(x.cam)) return dbRtcSlot(x); const src = dbPicSrc(x);
-  return `<div style="flex:1;min-height:0;border-radius:16px;overflow:hidden;background:#000;position:relative">${src ? `<img src="${esc(src)}" style="position:absolute;inset:0;width:100%;height:100%;object-fit:contain" alt="">` : `<div class="empty">${x.snap ? 'Tap Snapshot to see the door' : 'No picture'}</div>`}</div>`; }
+function dbPic(x){ if (x.cam && real(x.cam) && rtcOk()) return dbRtcSlot(x); const src = x.cam && real(x.cam) ? camStream(x.cam) : dbPicSrc(x);
+  return `<div class="dbv" style="flex:1;min-height:0;border-radius:16px;overflow:hidden;background:#000;position:relative">${src ? `<img src="${esc(src)}" style="position:absolute;inset:0;width:100%;height:100%;object-fit:contain" alt="">` : `<div class="empty">${x.snap ? 'Tap Snapshot to see the door' : 'No picture'}</div>`}</div>`; }
 function dbCallBtns(x){ const s = dbState(x); const b = [];
   if (s === 'ring' && x.reject) b.push(`<button class="btn danger" data-dbtn="${x.reject}" style="height:72px;gap:10px">${svg('x')}Reject</button>`);
   if (s === 'call' && x.hangup) b.push(`<button class="btn danger" data-dbtn="${x.hangup}" style="height:72px;gap:10px">${svg('x')}Hang up</button>`);
@@ -693,7 +696,7 @@ ${calls ? `<div class="row" style="gap:10px">${calls}</div>` : ''}<div style="di
 }
 function openDoorOv(x){ const s = dbState(x);
   const html = `<div class="dlg wide" style="padding:16px;gap:12px"><div class="row" style="height:56px;padding:0 8px">${svg('bell', 'width:32px;height:32px;color:' + (s === 'ring' ? 'var(--amber)' : 'var(--text2)'))}<div class="col"><div class="n">${esc(x.name)}</div><div class="s${s === 'ring' ? ' amber' : s === 'call' ? ' mint' : ''}">${DBL[s]} · ${esc(dbPicSub(x))}</div></div>${x.snap ? `<button class="btn f ghost" data-dbtn="${x.snap}" style="gap:8px">${svg('camera')}Snapshot</button>` : ''}<button class="btn sq" data-act="close" aria-label="Close">${svg('x')}</button></div>
-${dbPic(x)}<div class="row" style="gap:10px">${dbCallBtns(x)}${dbDoorBtns(x)}</div></div>`;
+${dbPic(x)}<div class="row dbb" style="gap:10px">${dbCallBtns(x)}${dbDoorBtns(x)}</div></div>`;
   if (ovKind === 'door' && UI.dbHtml === html) return;
   UI.dbHtml = html; openOv(html, 'door');
 }
@@ -1017,10 +1020,11 @@ function homeLights(max){
     <div style="flex:1;min-height:0;display:flex;flex-direction:column;justify-content:${rows ? 'flex-start' : 'center'}">${rows || '<div class="empty">No lights</div>'}</div></section>`;
 }
 function homeHouse(){
-  const L = fnEnts('light', ['light', 'switch']), A = fnEnts('ac', ['climate']), U = fnEnts('ufh', ['climate', 'switch']);
+  /* 1.9.9: lights are counted by the same function as on Rooms and Lights (HA area). Before, a light without its room label was not counted */
+  const nL = lightsOn(), A = fnEnts('ac', ['climate']), U = fnEnts('ufh', ['climate', 'switch']);
   const heatTab = hasTab('heating') ? 'heating' : 'climate';
   const line = (icon, tab, n, one, many, off, col) => `<button class="row" data-tab="${tab}" style="flex:1;min-height:56px;background:none;border:0;padding:0;color:inherit;text-align:left;gap:16px">${svg(icon, 'width:28px;height:28px;color:' + (n ? col : 'var(--text3)'))}<div class="n" style="flex:1;font-size:22px;color:${n ? col : 'var(--text2)'}">${n ? n + ' ' + (n > 1 ? many : one) : off}</div>${svg('chev', 'width:18px;height:18px;color:var(--text3)')}</button>`;
-  const rows = [line('bulb', 'lights', L.filter(isRunning).length, 'light on', 'lights on', 'All lights off', 'var(--amber)')];
+  const rows = [line('bulb', 'lights', nL, 'light on', 'lights on', 'All lights off', 'var(--amber)')];
   if (A.length) rows.push(line('snow', 'climate', A.filter(isRunning).length, 'AC on', 'ACs on', 'All AC off', 'var(--cool)'));
   if (U.length) rows.push(line('flame', heatTab, U.filter(isRunning).length, 'floor heating zone on', 'floor heating zones on', 'All floor heating off', 'var(--heat)'));
   return `<section class="card" aria-label="House" style="padding:24px"><div class="e">House</div><div style="flex:1;min-height:0;display:flex;flex-direction:column">${rows.join('<div class="hr"></div>')}</div></section>`;
@@ -1759,7 +1763,7 @@ setInterval(() => {
 setInterval(() => {
   const now = haNow();
   const c = $('clk'); if (c) c.textContent = fmtClock(now);
-  if (view === 'cameras') { camTick++; document.querySelectorAll('[data-camimg]').forEach(img => { const s = camSrc(img.dataset.camimg); if (s) img.src = s; }); document.querySelectorAll('[data-camclk]').forEach(x => x.textContent = now.toLocaleTimeString('en-GB')); }
+  if (view === 'cameras' || document.querySelector('[data-camimg]')) { camTick++; document.querySelectorAll('[data-camimg]').forEach(img => { const s = camSrc(img.dataset.camimg); if (s) img.src = s; }); document.querySelectorAll('[data-camclk]').forEach(x => x.textContent = now.toLocaleTimeString('en-GB')); }
   if ($('night').classList.contains('show')) renderNight();
 }, 1000);
 setInterval(() => { if (M && alerts().length) schedule(); }, 60000);
@@ -1772,10 +1776,12 @@ connect();
 
 const slugL = (x) => String(x || '').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
 function labelRoom(id){ const ls = lbl(id); for (const r of M.rooms) { if (ls.includes(r.id) || ls.includes(slugL(r.name))) return r; } return null; }
+/* 1.9.9: room of a light on Home: its room label, otherwise its HA area */
+const lightRoom = (id) => labelRoom(id) || M.byId[areaOf(id)] || null;
 function homeEnts(fn, domains){ return Object.keys(S).filter(id => domains.includes(id.split('.')[0]) && hasLabel(id, [fn]) && hasLabel(id, ['home']) && !hasLabel(id, SET.hideLabels) && show(id)); }
 function homeLightGroups(){
   const g = {};
-  homeEnts('light', ['light', 'switch']).forEach(id => { const r = labelRoom(id); if (!r) return; (g[r.id] = g[r.id] || { room: r, ids: [] }).ids.push(id); });
+  homeEnts('light', ['light', 'switch']).forEach(id => { const r = lightRoom(id); if (!r) return; (g[r.id] = g[r.id] || { room: r, ids: [] }).ids.push(id); });
   return M.rooms.filter(r => g[r.id]).map(r => g[r.id]);
 }
 const hasTab = (k) => tabs().some(t => t[0] === k);

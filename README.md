@@ -8,7 +8,7 @@ Everything on the panels is built from Home Assistant itself: floors → rooms �
 | --- | --- |
 | Wall panel 10″ (`panel.html`) | Home, Rooms with a page per room, Lights, Climate (air conditioning; floor heating as a status line), Heating (heated walls and floor heating), Curtains, Water, Cameras, Intercom, Security — then, under a thin line, Schedule, Scenes, Automations — then Services; Night at the bottom. The menu scrolls when the tabs do not fit; every list that scrolls shows a thin line with a slider on its left. Floor buttons on Climate and Heating show how many devices are on, as on Lights |
 | Room panel 4″ (`room.html`) | Light, curtains, climate, WC and water of one room, night mode; the header shows the room's temperature and humidity, on the WC tab the WC's own (sensors labelled Temperature Humidity in the WC) |
-| Phone (`phone.html`) | Same logic with bottom tabs Home · Rooms · Lights · Climate · More; on a screen of 600 × 900 or more it switches to the Tablet dashboard |
+| Phone (`phone.html`) | Same logic with bottom tabs Home · Rooms · Lights · Climate · More; on a screen of 600 × 900 or more it switches to the Tablet dashboard, if this Home Assistant has one. **More → Intercom**: live video of the Doorbell camera, Answer / Reject / Hang up, doors with a confirmation. A camera opens full screen; with the phone turned sideways it fills the whole screen (turning on Intercom, or on Cameras with one camera, opens it by itself; rotation must be allowed in the phone) |
 | RGB / RGBW lights | Tile like a dimmable light, in the light's own colour, with the colour name under it. Hold it: colour circle, BRIGHT, WHITE (RGBW only), 8 colours and **Color cycle** — the light goes round the 8 colours, a new one every 2.5 s with a 2 s transition; every light in the cycle shows the same colour at the same time. A picked colour, Off or tapping Color cycle again ends it. Labels RGB / RGBW, or found by the colour modes the light reports (the RGB label hides the White slider) |
 | I'm away / Long Term away | House scenes of the 10″ panels (not on 4″, tablet or phone). **I'm away** turns off everything labelled **Away**. **Long Term away** turns off the same, then while it is on: every evening switches lights on now and then (default from sunset to 23:00, 2–4 times, 5–20 min, 10–30 %) — lights labelled **Long Term**, none labelled: the Cove lights; once a week runs the air conditioners in Dry mode (default Sunday 13:00 for 1 h) — climates labelled Long Term with a Dry mode, none labelled: every AC. Tapping it again ends it. On the Scenes tab → Manage the owners change the settings, take a scene off Home, delete it or add it back |
 | User scenes | Made on the **Scenes** tab (no longer from Home); in **Manage** every user scene of the house is listed, also those shown only on other panels, with where each is shown — so any of them can be changed or deleted from the 10″ panel. The owner and users create, change and delete their own scenes from devices labelled **Scene Device** — only with values the device supports; brightness, colour, AC mode, set point and fan speed; each device can start later and go back after N minutes; check boxes choose the panels and the 10″ Home page |
@@ -67,7 +67,7 @@ The start file shows the time and “Reconnecting…”, checks Home Assistant e
 | --- | --- |
 | `panel=` | Panel id — everything else comes from the panel's settings on the SSV Dashboard page |
 | `room=`, `villa=`, `place=` | Older addresses only: still honoured and win over the stored settings |
-| `tablet=` | Phone only: where large screens are sent (default `/ssv-tablet/main`) |
+| `tablet=` | Phone only: where large screens are sent (default `/ssv-tablet/main`); without that dashboard the phone layout stays |
 | `stay=1` | Phone only: never switch to Tablet |
 | `diag=1` | Installer view: also show unavailable entities |
 
@@ -157,7 +157,7 @@ Colours by group, so the list reads at a glance (a colour you set by hand is kep
 | CCTV | `cctv` | Cameras on the Cameras tab |
 | Alarm | `alarm` | Alarm panel on the Security tab |
 | Critical | `critical` | Leak / smoke / gas sensors: alert on every panel |
-| Doorbell | `doorbell` | Intercom device (and its camera) |
+| Doorbell | `doorbell` | Intercom device (and its camera); add CCTV to the camera to show it on Cameras too. Live video uses WebRTC Camera when it is installed, otherwise the camera's own stream |
 | No Panel | `no_panel` | Never shown on any panel |
 
 Made with each panel on the SSV Dashboard page (the live list with every panel's labels is at the bottom of that page):
