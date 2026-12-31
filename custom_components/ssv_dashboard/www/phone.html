@@ -65,6 +65,23 @@ html,body{overflow:hidden;height:100%;overscroll-behavior:none}
 .hcr>.hcc{flex:1 1 100%!important}.hcr>.hcc>.spv{flex:1;width:auto}
 #view .grid:has(> .tile){grid-template-columns:repeat(2,minmax(0,1fr))!important;grid-auto-rows:170px}
 #view .grid:has(> .cam){grid-auto-rows:210px}
+/* 1.9.9: Intercom screen, ring popup and full-screen camera */
+.dbv{flex:none!important;width:100%;aspect-ratio:16/9}.dlg .dbv img{min-height:0}
+@media (min-width:600px) and (min-height:600px){.dbv{aspect-ratio:auto;height:min(48vh,56vw)}}
+.dbv>.ic-full{position:absolute;right:10px;bottom:10px;z-index:3;background:rgba(7,11,16,.72);border-color:transparent}
+.dbv:has(>.rtcslot)>.ic-full{bottom:auto;top:10px}
+.dbb{flex-wrap:wrap}.dbb>.btn,.ic-b>.btn{flex:1 1 calc(50% - 5px);height:60px!important;gap:8px!important;white-space:normal;line-height:1.25}
+.ic-b{display:flex;flex-wrap:wrap;gap:10px}
+.ic-b>.btn.ans{background:var(--mint);border-color:var(--mint);color:#07130F}
+.ic-b>.btn:disabled{opacity:.35}
+.ic-st{display:flex;align-items:center;gap:12px}
+.scrim:has(>.camfull){padding:0;background:#000;z-index:40}
+.camfull{position:absolute;inset:0;background:#000}
+.camfull>img,.camfull>.rtcslot{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+.camfull>.cf-t{position:absolute;left:0;right:0;top:0;z-index:3;display:flex;align-items:center;gap:12px;padding:16px;background:linear-gradient(rgba(0,0,0,.65),transparent);pointer-events:none}
+.camfull>.cf-t .btn{pointer-events:auto;background:rgba(7,11,16,.72)}
+@media (orientation:landscape){.camfull>.cf-t{padding:12px 52px}}
+@media (orientation:portrait){.camfull>.cf-t{padding-top:52px}}
 .grid:has(> .sct){grid-template-columns:repeat(2,minmax(0,1fr))!important;grid-template-rows:none!important;grid-auto-rows:110px}
 /* floor / room / action rows fill the whole width; a label never wraps, the row wraps instead */
 #view .bar{display:flex;flex-wrap:wrap;gap:8px;height:auto}
@@ -178,7 +195,7 @@ html,body{overflow:hidden;height:100%;overscroll-behavior:none}
     $('side').innerHTML = nav.map(([k, l, ic]) => `<button class="tab${k === cur ? ' sel' : ''}" data-tab="${k}">${svg(ic)}<span>${l}</span></button>`).join('');
   };
 
-  const TITLE = { rooms:'Rooms', lights:'Lights', climate:'Climate', more:'More', heating:'Heating', curtains:'Curtains', water:'Water', cameras:'Cameras', security:'Security', schedule:'Schedule', scenes:'Scenes', automations:'Automations', services:'Services' };
+  const TITLE = { rooms:'Rooms', lights:'Lights', climate:'Climate', more:'More', heating:'Heating', curtains:'Curtains', water:'Water', cameras:'Cameras', security:'Security', schedule:'Schedule', scenes:'Scenes', automations:'Automations', services:'Services', intercom:'Intercom' };
   window.renderTop = function(){
     const now = haNow(); const villa = PANEL.villa || HA.location || '';
     let eb = villa, hd = greet(), back = '';
@@ -213,7 +230,8 @@ html,body{overflow:hidden;height:100%;overscroll-behavior:none}
     try {
       if (k === 'curtains') { const ids = curtEnts().filter(real); const o = ids.filter(id => S[id].state !== 'closed').length; return o ? o + ' open' : 'All closed'; }
       if (k === 'heating') { const n = zonesBy(CL.wall).reduce((a, z) => a + z.ids.filter(isRunning).length, 0); return n ? n + ' on' : 'Off'; }
-      if (k === 'cameras') return avail(M.g.cams).length + ' cameras';
+      if (k === 'cameras') { const n = avail(M.g.cams).length; return n + (n === 1 ? ' camera' : ' cameras'); }
+      if (k === 'intercom') return DBL[dbState(dbList()[0])];
       if (k === 'security') { const a = avail(M.g.alarms)[0]; if (a) return ALARM[S[a].state] || S[a].state; const L = avail(M.g.locks); return L.every(l => S[l].state === 'locked') ? 'All locked' : 'Unlocked'; }
       if (k === 'water') { const g = ['hot_water', 'recirculation'].map(wGroup).filter(Boolean); return g.some(x => x.dev && x.dev.some(devOn)) ? 'On' : 'Off'; }
       if (k === 'schedule') return 'Timers';
@@ -247,20 +265,104 @@ html,body{overflow:hidden;height:100%;overscroll-behavior:none}
     return `<div class="vw">${out.join('')}</div>`;
   };
 
+  /* ===== 1.9.9 Intercom: live video, call buttons, doors with a confirmation ===== */
+  const icBtn = (id, cls, icon, text, on) => id ? `<button class="btn ${cls}" data-dbtn="${id}"${on && real1(id) ? '' : ' disabled'}>${svg(icon)}${text}</button>` : '';
+  const real1 = (id) => !!S[id] && S[id].state !== 'unavailable';   /* a button nobody pressed yet is "unknown" and works */
+  const icCall = (x) => { const s = dbState(x), any = !x.state || !real(x.state);   /* no call state: every button can be pressed */
+    return icBtn(x.answer, 'ans', 'check', 'Answer', any || s === 'ring') + icBtn(x.reject, 'danger', 'x', 'Reject', any || s === 'ring') + icBtn(x.hangup, 'danger', 'x', 'Hang up', any || s === 'call'); };
+  const icCam = (x) => x.cam && real(x.cam) ? x.cam : null;
+  const icVid = (x) => dbPic(x).replace(/<\/div>$/, (icCam(x) ? `<button class="btn sq ic-full" data-camfull="${x.cam}" aria-label="Full screen">${svg('full')}</button>` : '') + '</div>');
+  const icVidKey = (x) => [x.key, icCam(x) || x.img, icCam(x) ? rtcOk() : x.img && S[x.img].state].join('|');
+  const icCtl = (x) => { const s = dbState(x), calls = icCall(x), doors = dbDoorBtns(x);
+    return `<div class="card${s === 'ring' ? ' on' : s === 'call' ? ' ok' : ''}"><div class="ic-st">${svg('bell', `width:28px;height:28px;color:${s === 'ring' ? 'var(--amber)' : s === 'call' ? 'var(--mint)' : 'var(--text2)'}`)}<div class="col"><div class="n">${DBL[s]}</div><div class="s">Call state</div></div>${x.snap ? `<button class="btn ghost" data-dbtn="${x.snap}" style="flex:none">${svg('camera')}Snapshot</button>` : ''}</div>${calls ? `<div class="ic-b">${calls}</div>` : ''}</div>
+      <div class="card"><div class="e">Doors</div>${doors ? `<div class="ic-b">${doors}</div>` : '<div class="s dim">No door relay</div>'}</div>`; };
+  window.viewIntercom = function(){
+    const L = dbList(); if (!L.length) return '<div class="empty">No intercom</div>';
+    return `<div class="vw">${L.map((x, i) => `<div class="card" style="padding:12px"><div class="row" style="padding:0 4px"><div class="e w" style="flex:1">${esc(x.name)}</div><div class="s">${esc(dbPicSub(x))}</div></div>${icVid(x)}</div><div data-icc="${i}" style="display:contents">${icCtl(x)}</div>`).join('')}</div>`;
+  };
+  /* the video stays in place: a new state redraws only the buttons under it */
+  let icKey = '';
+  function icPatch(el){
+    const L = dbList(), k = L.map(icVidKey).join('/'), box = [...el.querySelectorAll('[data-icc]')];
+    if (k !== icKey || !L.length || box.length !== L.length) { icKey = k; return false; }
+    L.forEach((x, i) => { const h = icCtl(x); if (box[i]._h !== h) { box[i].innerHTML = h; box[i]._h = h; } }); return true;
+  }
+  const _cb = dbCallBtns;
+  window.dbCallBtns = (x) => (dbState(x) === 'ring' && x.answer ? `<button class="btn sel" data-dbtn="${x.answer}" style="height:72px;gap:10px">${svg('check')}Answer</button>` : '') + _cb(x);
+  /* a ring opens the popup on every screen but Intercom itself, where the same buttons are already in sight */
+  const _odo = openDoorOv;
+  window.openDoorOv = (x) => { if (view === 'intercom' && ovKind !== 'door') { schedule(); return; } _odo(x); };
+  function askDoor(id){
+    const x = dbList().find(z => z.doors.includes(id)); const back = ovKind === 'door';
+    openOv(`<div class="dlg"><div class="col" style="flex:none"><div class="n" style="font-size:24px">Open ${esc(x ? doorName(x, id) : NM(id))}?</div><div class="s">Confirm to open the door</div></div>
+      <div class="row" style="gap:8px"><button class="btn" data-dback="${back ? 1 : 0}" style="flex:1;height:56px">Cancel</button><button class="btn sel" data-dyes="${id}" data-back="${back ? 1 : 0}" style="flex:1;height:56px">${svg('door')}Open</button></div></div>`, 'dooryes');
+  }
+  const doorBack = (back) => { const x = back && dbList().find(d => d.key === UI.dbKey); if (x && dbState(x) !== 'idle') _odo(x); else closeOv(); };
+  function openDoor(id){ if (dmn(id) === 'lock') call('lock', 'unlock', {}, { entity_id: id }); else { optimistic(id, 'on'); call(dmn(id), 'turn_on', {}, { entity_id: id }); }
+    const x = dbList().find(z => z.doors.includes(id)); toast((x ? doorName(x, id) : NM(id)) + ' · opening'); }
+
+  /* ===== 1.9.9 Full-screen camera. The page is a frame inside Home Assistant: while a camera is open that frame is put above
+     the Home Assistant header and side bar (popover = top layer), so the picture takes the whole screen in both directions ===== */
+  let FULL = null, fullAuto = false;
+  const frameOut = () => { try { let w = window, f = null; while (w !== w.parent) { f = w.frameElement; w = w.parent; } return f; } catch (e) { return null; } };
+  function fullOn(){ const f = frameOut(); if (FULL || !f || !f.showPopover) return;
+    try { const st0 = f.getAttribute('style'); f.setAttribute('popover', 'manual');
+      f.style.cssText = (st0 || '') + ';position:fixed;inset:0;width:100vw;height:100vh;height:100dvh;max-width:none;max-height:none;margin:0;padding:0;border:0;background:#000';
+      f.showPopover(); FULL = { f, st0 }; } catch (e) { try { f.removeAttribute('popover'); } catch (x) {} } }
+  function fullOff(){ if (!FULL) return; const { f, st0 } = FULL; FULL = null;
+    try { f.hidePopover(); } catch (e) {} f.removeAttribute('popover'); if (st0 === null) f.removeAttribute('style'); else f.setAttribute('style', st0); }
+  addEventListener('pagehide', fullOff);
+  window.openCam = function(id, auto){
+    const rtc = rtcOk() && dbList().some(x => x.cam === id);
+    openOv(`<div class="camfull">${rtc ? '<div class="rtcslot"></div>' : `<img src="${esc(camStream(id))}" data-cfimg="${id}" alt="">`}<div class="cf-t"><div class="col"><div class="n">${esc(NM(id))}</div><div class="s mint">Live</div></div><button class="btn sq" data-act="close" aria-label="Close">${svg('x')}</button></div></div>`, 'cam');
+    fullAuto = !!auto; fullOn();
+  };
+  /* a camera without a live stream still shows its picture, refreshed every second */
+  document.addEventListener('error', (e) => { const i = e.target; if (!i || i.tagName !== 'IMG' || !/camera_proxy_stream/.test(i.src)) return;
+    const id = (i.src.match(/camera_proxy_stream\/([^?]+)/) || [])[1]; i.dataset.camimg = id; i.src = camSrc(id); }, true);
+  const _oo = openOv, _co = closeOv;
+  window.openOv = function(html, kind, key){ if (kind !== 'cam') fullOff(); _oo(html, kind, key); };
+  window.closeOv = function(){ fullOff(); _co(); setTimeout(() => safe(mountRtc), 200); };
+  /* phone turned sideways on Intercom (or on Cameras with one camera): that camera opens full screen; turned back: closes */
+  const land = matchMedia('(orientation:landscape)');
+  function turned(){
+    if (!M || Math.min(screen.width, screen.height) >= 600) return;
+    if (!land.matches) { if (fullAuto && ovKind === 'cam') closeOv(); fullAuto = false; return; }
+    if (ovKind) return;
+    const c = view === 'cameras' ? avail(M.g.cams) : view === 'intercom' ? dbList().map(icCam).filter(Boolean) : [];
+    if (c.length === 1 && real(c[0])) window.openCam(c[0], true);
+  }
+  land.addEventListener('change', turned);
+  /* WebRTC Camera is installed but gives no picture in 12 s (no go2rtc stream "doorbell"): the camera's own stream is shown */
+  let rtcT = 0;
+  setInterval(() => { if (!rtcEl || !rtcEl.isConnected || rtcFail) { rtcT = 0; return; }
+    const v = rtcEl.video; if (v && (v.readyState >= 2 || v.poster)) { rtcT = 0; return; }
+    if (++rtcT >= 12) { rtcFail = true; rtcT = 0; const c = ovKind === 'cam' && dbList().map(icCam).filter(Boolean)[0]; rtcEl.remove(); if (c) window.openCam(c, fullAuto); schedule(); } }, 1000);
+
   window.render = function(){
     safe(renderSide); safe(renderTop);
     if (dragging && dragging.active) return;
     const el = $('view');
     if (!M) { el.innerHTML = `<div class="empty">${connected ? 'Loading house…' : 'Connecting…'}</div>`; return; }
-    const v = { home:viewHome, rooms:viewRooms, lights:viewLights, climate:viewClimate, curtains:viewCurtains, water:viewWater, cameras:viewCameras, security:viewSecurity, heating:viewHeating, schedule:viewSchedule, scenes:viewScenes, automations:viewAutomations, services:viewServices, more:viewMore, room:viewRoom }[view] || viewHome;
+    const v = { home:viewHome, rooms:viewRooms, lights:viewLights, climate:viewClimate, curtains:viewCurtains, water:viewWater, cameras:viewCameras, security:viewSecurity, intercom:viewIntercom, heating:viewHeating, schedule:viewSchedule, scenes:viewScenes, automations:viewAutomations, services:viewServices, more:viewMore, room:viewRoom }[view] || viewHome;
     const key = view + ':' + (UI.room || ''); const y = el.scrollTop, same = el.dataset.k === key, snap = same ? scrollSnap(el) : [];
+    if (view === 'intercom' && same && safe(() => icPatch(el), false)) { if (ovKind === 'door') safe(refreshDoorOv); safe(mountRtc); return; }
     el.innerHTML = safe(v, UNAVAILABLE); safe(() => zoneSep(el));
+    if (view === 'intercom') icKey = safe(() => dbList().map(icVidKey).join('/'), '');
+    if (ovKind === 'door') safe(refreshDoorOv);
+    safe(mountRtc);
     el.scrollTop = same ? y : 0; el.dataset.k = key; if (same) scrollRestore(el, snap, true);
     /* 1.9.3: opened from a device (Home and elsewhere) — scroll to that device */
     const F = UI.focus; if (F && !same) { const hit = [...el.querySelectorAll('*')].find(n => n.dataset && Object.values(n.dataset).includes(F.id));
       if (hit) hit.scrollIntoView({ block: 'center' }); }
   };
 
+  stage.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-dopen],[data-dback],[data-dyes],[data-camfull]'); if (!b || b.disabled || suppressClick) return;
+    e.stopPropagation(); const d = b.dataset;
+    if (d.dopen) askDoor(d.dopen); else if (d.dyes) { openDoor(d.dyes); doorBack(d.back === '1'); }
+    else if (d.camfull) window.openCam(d.camfull); else doorBack(d.dback === '1');
+  }, true);
   /* a room opens its own page (lights, climate, curtains, doors) instead of the Lights tab */
   stage.addEventListener('click', (e) => {
     const b = e.target.closest('[data-goroom]'); if (!b || suppressClick) return;
@@ -276,14 +378,19 @@ html,body{overflow:hidden;height:100%;overscroll-behavior:none}
 <script>
 (async () => {
   /* SSV 2026-10-29: on a tablet or computer (screen at least 600 x 900) the Phone tab hands over to the Tablet dashboard.
+     1.9.9: only when that dashboard exists in this Home Assistant.
      Add ?stay=1 to the Phone card URL to switch this off; ?tablet=/other-dashboard/main points it elsewhere. */
   try {
     const T = window.top, w = T.innerWidth, h = T.innerHeight;
     const TAB = new URLSearchParams(location.search).get('tablet') || '/ssv-tablet/main';
     if (T !== window && Math.min(w, h) >= 600 && Math.max(w, h) >= 900 && !/[?&]stay=1/.test(location.search) && T.location.pathname.indexOf(TAB.split('/').slice(0, 2).join('/')) !== 0) {
-      T.history.replaceState(null, '', TAB);
-      T.dispatchEvent(new CustomEvent('location-changed', { detail: { replace: true } }));
-      return;
+      const seg = TAB.split('/')[1] || ''; let P = null;
+      for (let i = 0; i < 20 && !P; i++) { const ha = T.document.querySelector('home-assistant'); P = ha && ha.hass && ha.hass.panels; if (!P) await new Promise(r => setTimeout(r, 150)); }
+      if (P && P[seg]) {
+        T.history.replaceState(null, '', TAB);
+        T.dispatchEvent(new CustomEvent('location-changed', { detail: { replace: true } }));
+        return;
+      }
     }
   } catch (e) {}
   try {
